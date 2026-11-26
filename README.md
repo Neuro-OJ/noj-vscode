@@ -24,17 +24,15 @@ Neuro OJ 公开 `/api/v1` 接口完成认证、工作区拉题、云端自测、
 ## 本地打包与安装
 
 ```bash
-cd noj-vscode-extension
 npm ci
 npm run package
 ```
 
-在 VS Code 中执行“扩展：从 VSIX 安装”，选择生成的 `.vsix` 文件。
+在 VS Code 中执行“扩展：从 VSIX 安装”，选择生成的 `.vsix` 文件；也可直接从 [GitHub Releases](https://github.com/Neuro-OJ/noj-vscode/releases) 下载已打包的 `.vsix` 与 `.sha256` 校验文件。
 
 ## 开发与测试
 
 ```bash
-cd noj-vscode-extension
 npm ci
 npm run check
 npm test

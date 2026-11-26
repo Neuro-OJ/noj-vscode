@@ -1,0 +1,70 @@
+name: Release VSIX
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to package and upload (e.g. v0.11.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-vsix:
+    name: Package & Publish VSIX Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install, check & test
+        run: |
+          npm ci
+          npm run check
+          npm test
+
+      - name: Package VSIX and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || {
+            echo "::error::Invalid SemVer release tag: $TAG"
+            exit 1
+          }
+          pkg_ver="$(node -p 'require("./package.json").version')"
+          if [ "${TAG#v}" != "$pkg_ver" ]; then
+            echo "::error::Tag ${TAG#v} does not match package.json version $pkg_ver"
+            exit 1
+          fi
+          asset="neuro-oj-vscode-${TAG#v}.vsix"
+          npx @vscode/vsce package -o "$asset"
+          sha256sum "$asset" > "${asset}.sha256"
+          prerelease_flag=""
+          if [[ "$TAG" == *-* ]]; then
+            prerelease_flag="--prerelease"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$asset" "${asset}.sha256" --clobber
+          else
+            gh release create "$TAG" "$asset" "${asset}.sha256" \
+              --title "$TAG" \
+              --generate-notes \
+              $prerelease_flag
+          fi

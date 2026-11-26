@@ -7,12 +7,11 @@
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Neuro-OJ/neuro-oj.git",
-    "directory": "noj-vscode-extension"
+    "url": "https://github.com/Neuro-OJ/noj-vscode.git"
   },
-  "homepage": "https://github.com/Neuro-OJ/neuro-oj/tree/main/noj-vscode-extension",
+  "homepage": "https://github.com/Neuro-OJ/noj-vscode#readme",
   "bugs": {
-    "url": "https://github.com/Neuro-OJ/neuro-oj/issues"
+    "url": "https://github.com/Neuro-OJ/noj-vscode/issues"
   },
   "engines": {
     "vscode": "^1.74.0"
