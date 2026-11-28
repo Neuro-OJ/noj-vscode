@@ -253,10 +253,11 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p tsconfig.json",
+    "clean": "node -e \"require('node:fs').rmSync('out', { recursive: true, force: true })\"",
+    "compile": "npm run clean && tsc -p tsconfig.json",
     "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.cjs\" package.json tsconfig.json README.md CHANGELOG.md",
     "check": "npm run format:check && tsc -p tsconfig.json --noEmit",
-    "test": "npm run compile && node --test out/test/*/*.test.js",
+    "test": "npm run compile && node scripts/test-unit.cjs",
     "test:host": "npm run compile && node scripts/test-extension-host.cjs",
     "package": "npx @vscode/vsce package"
   },
