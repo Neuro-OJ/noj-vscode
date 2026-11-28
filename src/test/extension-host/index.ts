@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
 import * as vscode from "vscode";
-import type { Problem, SelectedProblem } from "../../types";
+import type { Problem, SelectedProblem } from "../../main/types";
 
 /** 真正的 Extension Host 入口；仅自动输入选择与本地 HTTP 服务使用测试替身。 */
 export async function run(): Promise<void> {

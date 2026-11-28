@@ -32,6 +32,12 @@ npm run package
 
 ## 开发与测试
 
+- `src/main` 存放生产代码。`extension.ts` 注册命令并连接各功能模块。
+  - `api` 和 `auth` 负责 HTTP、服务端 API 和账号会话。
+  - `problems` 负责选题、题面、版本和模板草稿，`workspace` 负责本地题目绑定、文件和 ZIP 打包。
+  - `evaluation` 负责在线提交、自测和评测报告，`localMock` 负责本地 Mock 服务和执行环境。
+- `src/test` 存放测试代码。单元测试按功能分组，跨模块流程测试在 `integration`，真实扩展宿主测试在 `extension-host`。
+
 ```bash
 npm ci
 npm run check
