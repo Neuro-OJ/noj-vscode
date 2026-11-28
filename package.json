@@ -30,7 +30,7 @@
     "LLM"
   ],
   "icon": "resources/logo.jpg",
-  "main": "./out/extension.js",
+  "main": "./out/main/extension.js",
   "activationEvents": [
     "onView:neuroOj.problems",
     "onCommand:neuroOj.configureServer",
@@ -256,7 +256,7 @@
     "compile": "tsc -p tsconfig.json",
     "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.cjs\" package.json tsconfig.json README.md CHANGELOG.md",
     "check": "npm run format:check && tsc -p tsconfig.json --noEmit",
-    "test": "npm run compile && node --test out/test/*.test.js",
+    "test": "npm run compile && node --test out/test/*/*.test.js",
     "test:host": "npm run compile && node scripts/test-extension-host.cjs",
     "package": "npx @vscode/vsce package"
   },
