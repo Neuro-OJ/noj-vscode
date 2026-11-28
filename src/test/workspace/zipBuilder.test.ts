@@ -85,7 +85,10 @@ test("packWorkspaceZip 按 .nojignore 过滤目录与文件", async () => {
     await fs.writeFile(path.join(root, "debug.log"), "noise");
     await fs.writeFile(path.join(root, ".env"), "EXAMPLE=local");
     await fs.writeFile(path.join(root, "src", ".env.local"), "EXAMPLE=local");
-    await fs.writeFile(path.join(root, "src", ".ENV.production"), "EXAMPLE=local");
+    await fs.writeFile(
+      path.join(root, "src", ".ENV.production"),
+      "EXAMPLE=local",
+    );
     await fs.writeFile(path.join(root, "src", "agent.py"), "print(1)\n");
     await fs.writeFile(path.join(root, "submission.py"), "import src.agent\n");
 

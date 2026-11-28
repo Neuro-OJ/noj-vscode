@@ -85,7 +85,11 @@ export function createSession(
         );
         if (action !== "仍然保存") return;
       }
-      await config.update("serverUrl", serverUrl, vscode.ConfigurationTarget.Global);
+      await config.update(
+        "serverUrl",
+        serverUrl,
+        vscode.ConfigurationTarget.Global,
+      );
       await initializeApi();
       vscode.window.showInformationMessage(
         `Neuro OJ 服务器已设置为 ${serverUrl}`,
@@ -196,10 +200,7 @@ export function createSession(
     }
   }
 
-  async function saveSession(
-    token: string,
-    user: User,
-  ): Promise<void> {
+  async function saveSession(token: string, user: User): Promise<void> {
     await context.secrets.store(tokenKey(currentServerUrl), token);
     await context.globalState.update(USER_KEY, user);
     api.setToken(token);

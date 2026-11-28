@@ -1,7 +1,9 @@
 import * as vscode from "vscode";
 import type { DirtyDocumentLike } from "./documents";
 
-export function toDirtyDocumentLike(doc: vscode.TextDocument): DirtyDocumentLike {
+export function toDirtyDocumentLike(
+  doc: vscode.TextDocument,
+): DirtyDocumentLike {
   return {
     fileName: doc.fileName,
     fsPath: doc.uri.fsPath,
