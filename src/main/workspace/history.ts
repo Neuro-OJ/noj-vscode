@@ -40,9 +40,8 @@ export function createWorkspaceHistory(
     domainSlug: string,
     reference: string,
   ): string | undefined {
-    const map = context.globalState.get<Record<string, string>>(
-      workspaceMapKey(),
-    );
+    const map =
+      context.globalState.get<Record<string, string>>(workspaceMapKey());
     return map?.[problemWorkspaceSlot(domainSlug, reference)];
   }
 

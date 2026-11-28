@@ -5,7 +5,10 @@ import {
   buildSubmissionFeedback,
   extractSourceLocations,
 } from "../../main/evaluation/feedbackAdapter";
-import { renderRadarSvg, renderReportHtml } from "../../main/evaluation/reportHtml";
+import {
+  renderRadarSvg,
+  renderReportHtml,
+} from "../../main/evaluation/reportHtml";
 import {
   renderMarkdownSafe,
   renderStatementHtml,

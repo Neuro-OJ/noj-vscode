@@ -248,7 +248,9 @@ export function createProblemCommands(
           selected.versionId,
         );
         if (template.template_content === null) {
-          vscode.window.showInformationMessage("此作答版本没有 Python 代码模板");
+          vscode.window.showInformationMessage(
+            "此作答版本没有 Python 代码模板",
+          );
           return;
         }
         content = template.template_content;

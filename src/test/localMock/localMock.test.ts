@@ -11,7 +11,10 @@ import {
   isApprovedJudgeImage,
   runLocalJudgeTrack,
 } from "../../main/localMock/judge";
-import { buildPythonMockEnv, runPythonMockTrack } from "../../main/localMock/python";
+import {
+  buildPythonMockEnv,
+  runPythonMockTrack,
+} from "../../main/localMock/python";
 import {
   isValidOiRuntimeConfig,
   loadLocalOiRuntimeConfig,
