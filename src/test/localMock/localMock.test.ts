@@ -187,7 +187,9 @@ test("runPythonMockTrack 在零 Docker 模式下执行 .noj/local_eval.py 并捕
     );
 
     const feedback = await runPythonMockTrack({
-      pythonBinary: process.env.PYTHON || "python3",
+      pythonBinary:
+        process.env.PYTHON ||
+        (process.platform === "win32" ? "python" : "python3"),
       title: "本地评测测试",
       entryFilePath: entry,
       workspaceRoot: dir,

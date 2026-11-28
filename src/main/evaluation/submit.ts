@@ -29,9 +29,13 @@ import {
   resolveSubmissionTransportMode,
 } from "./submissionFiles";
 
+let zipConfirmationOpen = false;
+
 /** 统一提交流程：按题目模式分别支持单文件代码、多文件 ZIP 产物与单文件预测结果提交，并展示可视化报告。 */
 export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
   if (!(await host.ensureAuthenticated())) return;
+  const api = host.getApi();
+  const sessionRevision = api.sessionRevision;
   const target = await resolveTargetProblem(host);
   if (!target) return;
 
@@ -58,13 +62,31 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
       );
       return;
     }
-    zipBundle = await packWorkspaceZip(workspaceRoot);
-    const confirmZip = await vscode.window.showInformationMessage(
-      `打包并提交 ${zipBundle.files.length} 个文件（${(zipBundle.buffer.length / 1024).toFixed(1)} KiB）到 ${target.reference}？`,
-      { modal: true },
-      "提交评测",
-    );
-    if (confirmZip !== "提交评测") return;
+    try {
+      zipBundle = await packWorkspaceZip(workspaceRoot);
+    } catch (error) {
+      await host.handleError("ZIP 打包失败", error);
+      return;
+    }
+    if (zipConfirmationOpen) {
+      vscode.window.showWarningMessage("已有 ZIP 提交等待确认。");
+      return;
+    }
+    zipConfirmationOpen = true;
+    try {
+      host.output.appendLine(`\n[ZIP 文件清单] ${target.reference}`);
+      for (const file of zipBundle.files) {
+        host.output.appendLine(JSON.stringify(file));
+      }
+      host.output.show(true);
+      const confirmZip = await vscode.window.showInformationMessage(
+        `请在 Neuro OJ 输出面板核对文件清单。提交 ${zipBundle.files.length} 个文件（${(zipBundle.buffer.length / 1024).toFixed(1)} KiB）到 ${target.reference}？`,
+        "提交评测",
+      );
+      if (confirmZip !== "提交评测") return;
+    } finally {
+      zipConfirmationOpen = false;
+    }
   } else if (mode === "prediction") {
     const activeUri = vscode.window.activeTextEditor?.document.uri;
     const documents = toDirtyDocumentLikes();
@@ -173,7 +195,6 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
   }
 
   try {
-    const api = host.getApi();
     const config = vscode.workspace.getConfiguration("neuroOj");
     const detail = await vscode.window.withProgress(
       {
@@ -182,6 +203,9 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
         cancellable: true,
       },
       async (progress, cancellation) => {
+        if (host.getApi() !== api || api.sessionRevision !== sessionRevision) {
+          throw new Error("服务器或登录状态已变化，请重新确认后提交。");
+        }
         progress.report({ message: "正在上传…" });
         const created =
           mode === "zip" && zipBundle

@@ -24,6 +24,11 @@ import { launchTrackAWithSupportPackage } from "./supportPackage";
 
 /** 本地 Mock 运行与调试（轨道 A：`noj-judge run-local`；轨道 B：零 Docker Python 调试）。 */
 export async function runLocalMockCommand(host: WorkflowHost): Promise<void> {
+  if (!vscode.workspace.isTrusted) {
+    vscode.window.showWarningMessage("请先信任当前工作区，再运行本地 Mock。");
+    return;
+  }
+
   const selected = host.getSelectedProblem();
   const effective = await resolveEffectiveWorkspaceRoot({
     workspaceRoot: host.getWorkspaceRoot(),
@@ -48,7 +53,9 @@ export async function runLocalMockCommand(host: WorkflowHost): Promise<void> {
 
   const config = vscode.workspace.getConfiguration("neuroOj");
   const judgeBinary = config.get<string>("localJudgeBinary", "noj-judge");
-  const pythonBinary = config.get<string>("pythonBinary", "python3");
+  const pythonBinary =
+    config.get<string>("pythonBinary")?.trim() ||
+    (process.platform === "win32" ? "python" : "python3");
   const judgeAvailable = await isLocalJudgeAvailable(judgeBinary);
 
   let track: "judge" | "python" = "python";

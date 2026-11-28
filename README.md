@@ -10,18 +10,20 @@ Neuro OJ 公开 `/api/v1` 接口完成认证、工作区拉题、云端自测、
 - **工作区绑定与拉题（`neuroOj.initWorkspace` / `neuroOj.previewStatement`）**：
   - 在选定目录创建 `.noj/problem.json` 与 `.nojignore`（默认忽略 `.venv`、`__pycache__`、`.git`、`node_modules`、`.noj`），自动拉取入口模板。
   - 在安全转义的 Webview 中预览 Markdown 题面、样例与版本限制。
-- **双轨本地 Mock 调试（`neuroOj.runLocalMock`）**：
+- **双轨本地 Mock 调试（`neuroOj.runLocalMock`）**：运行前需要信任当前工作区。
   - 内置轻量 OpenAI-compatible Mock HTTP Server（支持默认回显与 `.noj/mock-llm.json` 预设回复/延迟），记录请求耗时、估算 Token 与消息摘要。
   - **轨道 A**：检测到本机 `noj-judge` 时组装同构 `JudgeTask` JSON 调用 `noj-judge run-local`。
   - **轨道 B**：零 Docker 轻量调试——优先运行 `.noj/local_eval.py` 或直接运行当前 Python 脚本，注入 `OPENAI_BASE_URL` / `NOJ_LLM_GATEWAY_URL` 指向本地 Mock Server 并生成 Trace 报告。
 - **单文件 & 多文件 ZIP 提交（`neuroOj.submit`）**：
-  - 零外部依赖内置标准 ZIP 打包器（CRC32 + Raw DEFLATE），自动应用 `.nojignore` 过滤。
+  - 内置 ZIP 打包器按 `.nojignore` 过滤，并排除各级目录中的 `.env` 和 `.env.*`。提交前可在 Neuro OJ 输出面板核对文件清单。
   - 支持单文件 JSON 代码提交与 `artifact` / 多文件项目 `multipart/form-data` ZIP 上传。
 - **云端 Self-Test（`neuroOj.selfTest`）与可视化评测报告**：
   - 调用 `/api/v1/domains/:slug/problems/:reference/self-tests` 发起自测并轮询结果。
   - 兼容 `/feedback` 结构化反馈接口（旧后端 404 时自动回退到 `SubmissionDetail`），在 Webview 中展示得分与状态、Token/成本/延迟摘要、纯 SVG 能力雷达图、Badcase 左右对比、LLM Trace 瀑布流，以及点击文件行号跳转源码。
 
 ## 本地打包与安装
+
+构建需要 Node.js 22 或更新版本。
 
 ```bash
 npm ci

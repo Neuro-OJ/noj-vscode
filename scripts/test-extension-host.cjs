@@ -1,6 +1,7 @@
 // 使用已安装的 VS Code，在独立 profile 与工作目录运行真实 Extension Host。
 const { spawn } = require("node:child_process");
 const {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   writeFileSync,
@@ -31,10 +32,22 @@ const args = [
   workspace,
 ];
 console.log(`独立 Extension Host 验收目录：${root}`);
-const child = spawn(process.env.NOJ_VSCODE_BINARY || "code", args, {
+const child = spawn(resolveVsCodeBinary(), args, {
   env: { ...process.env, NOJ_EXTENSION_HOST_REPORT: report },
   stdio: ["ignore", "pipe", "pipe"],
 });
+function resolveVsCodeBinary() {
+  if (process.env.NOJ_VSCODE_BINARY) return process.env.NOJ_VSCODE_BINARY;
+  if (process.platform !== "win32") return "code";
+
+  for (const directory of (process.env.PATH || "").split(path.delimiter)) {
+    if (!directory || !existsSync(path.join(directory, "code.cmd"))) continue;
+    const executable = path.resolve(directory, "..", "Code.exe");
+    if (existsSync(executable)) return executable;
+  }
+  return "Code.exe";
+}
+
 let output = "";
 child.stdout.on("data", (chunk) => {
   output += chunk;
@@ -49,7 +62,9 @@ const timer = setTimeout(() => {
 child.on("error", (error) => {
   clearTimeout(timer);
   writeFileSync(log, output + error.message);
-  console.error(error.message);
+  console.error(
+    `${error.message}\n可用 NOJ_VSCODE_BINARY 指定 VS Code 可执行文件。`,
+  );
   process.exitCode = 1;
 });
 child.on("close", (code) => {

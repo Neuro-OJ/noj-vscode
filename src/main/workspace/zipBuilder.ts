@@ -147,7 +147,14 @@ export function isIgnoredPath(
 ): boolean {
   const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
   const segments = normalized.split("/");
-  if (segments.some((seg) => ALWAYS_IGNORED_SEGMENTS.has(seg))) return true;
+  if (
+    segments.some(
+      (segment) =>
+        ALWAYS_IGNORED_SEGMENTS.has(segment) || /^\.env(?:\.|$)/i.test(segment),
+    )
+  ) {
+    return true;
+  }
 
   for (const raw of patterns) {
     const pattern = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "");
