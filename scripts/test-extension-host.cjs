@@ -17,6 +17,10 @@ mkdirSync(workspace);
 const report = path.join(root, "report.json");
 const log = path.join(root, "host.log");
 const args = [
+  // The Linux CI runner starts VS Code from an unpacked tarball.
+  ...(process.platform === "linux" && process.env.GITHUB_ACTIONS === "true"
+    ? ["--no-sandbox"]
+    : []),
   "--wait",
   "--new-window",
   "--disable-extensions",
@@ -67,7 +71,7 @@ child.on("error", (error) => {
   );
   process.exitCode = 1;
 });
-child.on("close", (code) => {
+child.on("close", (code, signal) => {
   clearTimeout(timer);
   writeFileSync(log, output);
   console.log(`宿主日志：${log}`);
@@ -76,6 +80,8 @@ child.on("close", (code) => {
     console.log(JSON.stringify(result, null, 2));
     process.exitCode = code === 0 && result.status === "passed" ? 0 : 1;
   } catch {
+    console.error(`VS Code 退出状态：${signal ?? code}`);
+    if (output.trim()) console.error(output.trimEnd());
     console.error("宿主没有生成验收报告。请检查 host.log 和 profile/logs。");
     process.exitCode = 1;
   }
