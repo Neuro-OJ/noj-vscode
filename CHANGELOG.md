@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0
+
+- Neuro OJ VS Code 扩展独立发布首版。
+
 ## 0.11.0
 
 - 更名为通用 VS Code 扩展 `neuro-oj-vscode`（仓库目录 `noj-vscode-extension`），全面去除 LMCC 专属命名耦合。
