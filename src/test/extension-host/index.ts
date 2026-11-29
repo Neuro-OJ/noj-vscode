@@ -235,8 +235,6 @@ export async function run(): Promise<void> {
       ),
       "宿主应接受草稿编辑",
     );
-    // 等实际 onDidChangeTextDocument 与异步 Memento 写入完成。
-    await new Promise((resolve) => setTimeout(resolve, 100));
     chosenDomain = "school-b";
     await vscode.commands.executeCommand("neuroOj.selectDomain");
     assert.equal((await choose()).domainSlug, "school-b");
