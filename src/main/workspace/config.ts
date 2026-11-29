@@ -15,6 +15,8 @@ export const DEFAULT_NOJIGNORE_CONTENT = [
   ".git/",
   "node_modules/",
   ".noj/",
+  ".env",
+  ".env.*",
   "*.pyc",
   "*.vsix",
   "",

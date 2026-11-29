@@ -212,43 +212,52 @@ export async function run(): Promise<void> {
         "neuroOj.selectProblem",
         problem,
       );
+    const openDraft = async (expectedTemplate: string) => {
+      const errorCount = errors.length;
+      await vscode.commands.executeCommand("neuroOj.openTemplate");
+      assert.equal(errors.length, errorCount, errors[errorCount]);
+      const editor = vscode.window.activeTextEditor;
+      assert(editor, `应打开模板 ${expectedTemplate}`);
+      assert(
+        editor.document.getText().includes(expectedTemplate),
+        `应显示模板 ${expectedTemplate}`,
+      );
+      return editor;
+    };
     const a = await choose();
     assert.equal(a.domainSlug, "school-a");
     assert.equal(a.displayId, "main:1001");
-    await vscode.commands.executeCommand("neuroOj.openTemplate");
-    const draft = vscode.window.activeTextEditor!;
+    const draft = await openDraft("# school-a v1");
     assert.equal(draft.document.languageId, "python");
-    await draft.edit((edit) =>
-      edit.insert(new vscode.Position(0, 0), "# STUDENT_DRAFT_A\n"),
+    assert(
+      await draft.edit((edit) =>
+        edit.insert(new vscode.Position(0, 0), "# STUDENT_DRAFT_A\n"),
+      ),
+      "宿主应接受草稿编辑",
     );
-    // 等实际 onDidChangeTextDocument 与异步 Memento 写入完成。
-    await new Promise((resolve) => setTimeout(resolve, 100));
     chosenDomain = "school-b";
     await vscode.commands.executeCommand("neuroOj.selectDomain");
     assert.equal((await choose()).domainSlug, "school-b");
-    await vscode.commands.executeCommand("neuroOj.openTemplate");
+    const otherDraft = await openDraft("# school-b v1");
     assert(
-      !vscode.window
-        .activeTextEditor!.document.getText()
-        .includes("STUDENT_DRAFT_A"),
+      !otherDraft.document.getText().includes("STUDENT_DRAFT_A"),
+      "另一个域的模板应独立于已编辑的草稿",
     );
     chosenDomain = "school-a";
     await vscode.commands.executeCommand("neuroOj.selectDomain");
     await choose();
-    await vscode.commands.executeCommand("neuroOj.openTemplate");
+    const restoredDraft = await openDraft("# school-a v1");
     assert(
-      vscode.window
-        .activeTextEditor!.document.getText()
-        .includes("STUDENT_DRAFT_A"),
+      restoredDraft.document.getText().includes("STUDENT_DRAFT_A"),
+      "切回原域应恢复已编辑的草稿",
     );
     cases.push("真实编辑器事件保存草稿，两个域的同源题互不覆盖");
     version = "v2";
     await choose();
-    await vscode.commands.executeCommand("neuroOj.openTemplate");
+    const updatedDraft = await openDraft("# school-a v2");
     assert(
-      !vscode.window
-        .activeTextEditor!.document.getText()
-        .includes("STUDENT_DRAFT_A"),
+      !updatedDraft.document.getText().includes("STUDENT_DRAFT_A"),
+      "新版本的模板应独立于旧版本的草稿",
     );
     await vscode.commands.executeCommand("neuroOj.showVersions");
     cases.push("新版本草稿独立，并通过已注册命令读取版本沿革");
@@ -297,7 +306,7 @@ export async function run(): Promise<void> {
   } catch (error) {
     writeReport(
       "failed",
-      error instanceof Error ? error.message : String(error),
+      error instanceof Error ? (error.stack ?? error.message) : String(error),
     );
     throw error;
   } finally {

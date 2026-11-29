@@ -46,6 +46,7 @@ export class ApiError extends Error {
 /** Neuro OJ 公开 REST API 客户端。 */
 export class NeuroOjApi {
   private token: string | undefined;
+  private tokenRevision = 0;
 
   constructor(
     private readonly serverUrl: string,
@@ -53,8 +54,14 @@ export class NeuroOjApi {
     private readonly transport: HttpTransport = nodeHttpTransport,
   ) {}
 
+  get sessionRevision(): number {
+    return this.tokenRevision;
+  }
+
   setToken(token: string | undefined): void {
-    this.token = token?.trim() || undefined;
+    const normalized = token?.trim() || undefined;
+    if (this.token !== normalized) this.tokenRevision++;
+    this.token = normalized;
   }
 
   async login(

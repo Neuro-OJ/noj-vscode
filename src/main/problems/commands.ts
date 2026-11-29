@@ -35,6 +35,8 @@ export function createProblemCommands(
     updateStatusBar,
   }: ProblemCommandOptions,
 ) {
+  const pendingDraftSaves = new Set<Promise<void>>();
+
   function getDomain(): Domain | undefined {
     return context.globalState.get<Domain>(domainKey());
   }
@@ -111,6 +113,8 @@ export function createProblemCommands(
     try {
       const domain = await pickDomain(await getApi().domains());
       if (!domain) return;
+      // Domain selection and drafts share the same Memento storage snapshot.
+      await Promise.all(pendingDraftSaves);
       await context.globalState.update(domainKey(), domain);
       updateStatusBar();
       await refreshProblems();
@@ -240,6 +244,7 @@ export function createProblemCommands(
       selected.versionId,
     );
     try {
+      await Promise.all(pendingDraftSaves);
       let content = context.globalState.get<string>(key);
       if (content === undefined) {
         const template = await getApi().domainTemplate(
@@ -266,12 +271,21 @@ export function createProblemCommands(
         content,
         language: "python",
       });
-      await vscode.window.showTextDocument(document);
       await context.globalState.update(key, content);
       const listener = vscode.workspace.onDidChangeTextDocument((event) => {
-        if (event.document.uri.toString() === document.uri.toString()) {
-          void context.globalState.update(key, event.document.getText());
-        }
+        if (
+          event.contentChanges.length === 0 ||
+          event.document.uri.toString() !== document.uri.toString()
+        )
+          return;
+        const save = Promise.resolve(
+          context.globalState.update(key, document.getText()),
+        )
+          .catch((error) => showError(output, "保存模板草稿失败", error))
+          .finally(() => {
+            pendingDraftSaves.delete(save);
+          });
+        pendingDraftSaves.add(save);
       });
       const close = vscode.workspace.onDidCloseTextDocument((closed) => {
         if (closed.uri.toString() === document.uri.toString()) {
@@ -280,6 +294,7 @@ export function createProblemCommands(
         }
       });
       context.subscriptions.push(listener, close);
+      await vscode.window.showTextDocument(document);
       vscode.window.setStatusBarMessage(
         `模板草稿：${domain.slug} / ${selected.displayId} / V${selected.version}；保存文件后提交`,
         5000,

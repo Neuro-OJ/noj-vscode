@@ -31,6 +31,16 @@
   ],
   "icon": "resources/logo.jpg",
   "main": "./out/main/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "本地 Mock 会运行工作区中的代码，需要先信任该工作区。",
+      "restrictedConfigurations": [
+        "neuroOj.localJudgeBinary",
+        "neuroOj.pythonBinary"
+      ]
+    }
+  },
   "activationEvents": [
     "onView:neuroOj.problems",
     "onCommand:neuroOj.configureServer",
@@ -245,8 +255,8 @@
         },
         "neuroOj.pythonBinary": {
           "type": "string",
-          "default": "python3",
-          "description": "本地轻量调试使用的 Python 解释器路径（轨道 B）。"
+          "default": "",
+          "description": "本地 Mock 轨道 B 使用的 Python 解释器路径。留空时，Windows 使用 python，其他系统使用 python3。"
         }
       }
     }

@@ -24,7 +24,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -36,6 +36,15 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+      - name: Extension Host tests
+        run: |
+          vscode_dir="$(mktemp -d)"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://update.code.visualstudio.com/latest/linux-x64/stable \
+            --output "$vscode_dir/vscode.tar.gz"
+          tar -xzf "$vscode_dir/vscode.tar.gz" -C "$vscode_dir"
+          NOJ_VSCODE_BINARY="$vscode_dir/VSCode-linux-x64/code" xvfb-run -a npm run test:host
 
       - name: Package VSIX smoke check
         run: npx @vscode/vsce package -o /tmp/neuro-oj-vscode-smoke.vsix
