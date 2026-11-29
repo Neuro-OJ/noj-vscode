@@ -29,7 +29,7 @@ import {
   resolveSubmissionTransportMode,
 } from "./submissionFiles";
 
-let zipConfirmationOpen = false;
+let zipPreparationInProgress = false;
 
 /** 统一提交流程：按题目模式分别支持单文件代码、多文件 ZIP 产物与单文件预测结果提交，并展示可视化报告。 */
 export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
@@ -48,32 +48,32 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
     { filePath: string; fileName: string; buffer: Buffer } | undefined;
 
   if (mode === "zip") {
+    if (zipPreparationInProgress) {
+      vscode.window.showWarningMessage("已有 ZIP 提交正在准备或等待确认。");
+      return;
+    }
     if (!workspaceRoot) {
       vscode.window.showWarningMessage("提交多文件 ZIP 包需要先打开工作区目录");
       return;
     }
-    const saveResult = await saveDirtyDocumentsInWorkspace(
-      workspaceRoot,
-      toDirtyDocumentLikes(),
-    );
-    if (!saveResult.ok) {
-      vscode.window.showWarningMessage(
-        `工作区文件 ${path.basename(saveResult.failedFile)} 保存失败或已取消，已中止 ZIP 打包提交${saveResult.reason ? `：${saveResult.reason}` : ""}`,
+    zipPreparationInProgress = true;
+    try {
+      const saveResult = await saveDirtyDocumentsInWorkspace(
+        workspaceRoot,
+        toDirtyDocumentLikes(),
       );
-      return;
-    }
-    try {
-      zipBundle = await packWorkspaceZip(workspaceRoot);
-    } catch (error) {
-      await host.handleError("ZIP 打包失败", error);
-      return;
-    }
-    if (zipConfirmationOpen) {
-      vscode.window.showWarningMessage("已有 ZIP 提交等待确认。");
-      return;
-    }
-    zipConfirmationOpen = true;
-    try {
+      if (!saveResult.ok) {
+        vscode.window.showWarningMessage(
+          `工作区文件 ${path.basename(saveResult.failedFile)} 保存失败或已取消，已中止 ZIP 打包提交${saveResult.reason ? `：${saveResult.reason}` : ""}`,
+        );
+        return;
+      }
+      try {
+        zipBundle = await packWorkspaceZip(workspaceRoot);
+      } catch (error) {
+        await host.handleError("ZIP 打包失败", error);
+        return;
+      }
       host.output.appendLine(`\n[ZIP 文件清单] ${target.reference}`);
       for (const file of zipBundle.files) {
         host.output.appendLine(JSON.stringify(file));
@@ -85,7 +85,7 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
       );
       if (confirmZip !== "提交评测") return;
     } finally {
-      zipConfirmationOpen = false;
+      zipPreparationInProgress = false;
     }
   } else if (mode === "prediction") {
     const activeUri = vscode.window.activeTextEditor?.document.uri;

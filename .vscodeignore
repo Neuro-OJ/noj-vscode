@@ -3,6 +3,7 @@
 src/**
 out/test/**
 scripts/**
+AGENTS.md
 tsconfig.json
 *.vsix
 *.log
