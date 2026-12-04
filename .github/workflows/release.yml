@@ -7,18 +7,32 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to package and upload (e.g. v0.11.0)"
-        required: true
+        description: "Release tag to package and publish (defaults to current tag ref, e.g. v0.1.2)"
+        required: false
         type: string
+      publish_marketplace:
+        description: "Publish stable VSIX to Visual Studio Marketplace via OIDC"
+        required: false
+        default: true
+        type: boolean
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release-vsix:
-    name: Package & Publish VSIX Release
+    name: Package & Publish GitHub Release
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
+      asset: ${{ steps.package.outputs.asset }}
+      is_prerelease: ${{ steps.package.outputs.is_prerelease }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -39,6 +53,7 @@ jobs:
           npm test
 
       - name: Package VSIX and publish GitHub Release
+        id: package
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -54,10 +69,12 @@ jobs:
             exit 1
           fi
           asset="neuro-oj-vscode-${TAG#v}.vsix"
-          npx @vscode/vsce package -o "$asset"
+          npx --no-install vsce package -o "$asset"
           sha256sum "$asset" > "${asset}.sha256"
+          is_prerelease="false"
           prerelease_flag=""
           if [[ "$TAG" == *-* ]]; then
+            is_prerelease="true"
             prerelease_flag="--prerelease"
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -68,3 +85,59 @@ jobs:
               --generate-notes \
               $prerelease_flag
           fi
+          {
+            echo "tag=$TAG"
+            echo "asset=$asset"
+            echo "is_prerelease=$is_prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload VSIX release artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vsix-release
+          path: |
+            ${{ steps.package.outputs.asset }}
+            ${{ steps.package.outputs.asset }}.sha256
+          retention-days: 1
+          if-no-files-found: error
+
+  publish-marketplace:
+    name: Publish to Visual Studio Marketplace
+    needs: release-vsix
+    if: ${{ needs.release-vsix.outputs.is_prerelease != 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish_marketplace) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: marketplace
+      url: https://marketplace.visualstudio.com/items?itemName=neuro-oj.neuro-oj-vscode
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ needs.release-vsix.outputs.tag }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install locked vsce CLI
+        run: npm ci
+
+      - name: Download VSIX release artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: vsix-release
+
+      - name: Verify checksum and publish via OIDC
+        env:
+          ASSET: ${{ needs.release-vsix.outputs.asset }}
+        run: |
+          set -Eeuo pipefail
+          sha256sum -c "${ASSET}.sha256"
+          npx --no-install vsce publish --oidc --packagePath "$ASSET" --skip-duplicate
