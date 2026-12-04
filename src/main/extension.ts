@@ -25,8 +25,9 @@ export async function activate(
     vscode.StatusBarAlignment.Left,
     100,
   );
-  statusBar.command = "neuroOj.submit";
-  statusBar.tooltip = "提交代码或产物 ZIP 到 Neuro OJ";
+  // 暂停状态栏提交，避免误触。
+  // statusBar.command = "neuroOj.submit";
+  // statusBar.tooltip = "提交代码或产物 ZIP 到 Neuro OJ";
   statusBar.show();
 
   const session = createSession(context, {
@@ -141,11 +142,12 @@ export async function activate(
     const selected = problems.getSelectedProblem();
     const user = session.getUser();
     statusBar.text = selected
-      ? `$(cloud-upload) ${domain?.slug} · ${selected.displayId}`
+      ? `$(book) ${domain?.slug} · ${selected.displayId}`
       : user
-        ? "$(cloud-upload) Neuro OJ"
+        ? "$(book) Neuro OJ"
         : "$(account) 登录 Neuro OJ";
-    statusBar.command = user ? "neuroOj.submit" : "neuroOj.login";
+    // statusBar.command = user ? "neuroOj.submit" : "neuroOj.login";
+    statusBar.command = user ? undefined : "neuroOj.login";
   }
 }
 

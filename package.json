@@ -148,27 +148,22 @@
     "menus": {
       "view/title": [
         {
-          "command": "neuroOj.selectDomain",
-          "when": "view == neuroOj.problems && neuroOj.authenticated",
-          "group": "navigation@0"
-        },
-        {
           "command": "neuroOj.configureServer",
-          "when": "view == neuroOj.problems",
-          "group": "navigation@0"
-        },
-        {
-          "command": "neuroOj.login",
           "when": "view == neuroOj.problems && !neuroOj.authenticated",
           "group": "navigation@1"
         },
         {
-          "command": "neuroOj.refreshProblems",
+          "command": "neuroOj.login",
+          "when": "view == neuroOj.problems && !neuroOj.authenticated",
+          "group": "navigation@2"
+        },
+        {
+          "command": "neuroOj.selectDomain",
           "when": "view == neuroOj.problems && neuroOj.authenticated",
           "group": "navigation@1"
         },
         {
-          "command": "neuroOj.logout",
+          "command": "neuroOj.refreshProblems",
           "when": "view == neuroOj.problems && neuroOj.authenticated",
           "group": "navigation@2"
         },
@@ -180,7 +175,17 @@
         {
           "command": "neuroOj.submit",
           "when": "view == neuroOj.problems && neuroOj.authenticated",
-          "group": "navigation@4"
+          "group": "1_submission@1"
+        },
+        {
+          "command": "neuroOj.configureServer",
+          "when": "view == neuroOj.problems && neuroOj.authenticated",
+          "group": "2_account@1"
+        },
+        {
+          "command": "neuroOj.logout",
+          "when": "view == neuroOj.problems && neuroOj.authenticated",
+          "group": "2_account@2"
         }
       ],
       "view/item/context": [
