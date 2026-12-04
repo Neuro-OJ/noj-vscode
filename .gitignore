@@ -1,5 +1,69 @@
+# AI agent directories
+.amazonq/
+.augment/
+.claude/
+.cline/
+.clinerules/
+.codebuddy/
+.codex/
+.continue/
+.copilot/
+.cursor/
+.devin/
+.deepcode/
+.deepseek/
+.dsh/
+.github/agents/
+.github/hooks/
+.github/instructions/
+.github/prompts/
+.github/skills/
+.gemini/
+.hermes/
+.kilo/
+.kilocode/
+.langcli/
+.omp/
+.opencode/
+.pi/
+.qwen/
+.qoder/
+.roo/
+.windsurf/
+
+# AI agent configuration and local state
+.aider.*
+.cursorrules
+.github/copilot-instructions.md
+.mcp.json
+.windsurfrules
+CLAUDE.local.md
+GEMINI.md
+crush.json
+kilo.jsonc
+opencode.json
+opencode.jsonc
+reasonix.toml
+
+# IDE directories
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local environment
+.env
+.env.*
+
+# VSIX
 out/
 *.vsix
 *.vsix.sha256
-node_modules
+
+# JavaScript dependencies
+node_modules/
+
+# Other
 *.log

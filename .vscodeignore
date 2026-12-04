@@ -1,9 +1,11 @@
-.github/**
-.gitignore
-src/**
-out/test/**
-scripts/**
-AGENTS.md
-tsconfig.json
-*.vsix
-*.log
+# Include only extension runtime files and published documentation.
+**
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!docs/development.md
+!docs/release-sop.md
+!docs/settings.md
+!out/main/**/*.js
+!out/main/**/*.js.map
