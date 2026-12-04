@@ -262,6 +262,7 @@ export async function run(): Promise<void> {
     input = "host-fixture-token";
     await vscode.commands.executeCommand("neuroOj.useToken");
     assert(notices.some((line) => line.includes("访问令牌有效")));
+    assert.equal(statusBar.command, undefined);
     cases.push("真实 SecretStorage 登录及域题库加载");
     input = "rejected-token";
     await vscode.commands.executeCommand("neuroOj.useToken");
@@ -272,6 +273,7 @@ export async function run(): Promise<void> {
       requests.slice(beforeRefresh).includes("GET /api/v1/me/domains"),
       "无效令牌不得中断原会话",
     );
+    assert.equal(statusBar.command, undefined);
     cases.push("无效令牌不影响原会话和题库刷新");
     const problem: Problem = {
       id: "fixture-source-problem",
@@ -306,6 +308,7 @@ export async function run(): Promise<void> {
     assert.equal(a.domainSlug, "school-a");
     assert.equal(a.displayId, "main:1001");
     assert.match(statusBar.text, /main:1001/);
+    assert.equal(statusBar.command, undefined);
     cases.push("题目树的内联选题命令使用公开题号读取版本");
     const folder = vscode.workspace.workspaceFolders![0].uri;
     const file = vscode.Uri.joinPath(folder, "submission.py");
@@ -470,6 +473,7 @@ export async function run(): Promise<void> {
     assert.match(statusBar.text, /登录 Neuro OJ/);
     input = serverAddress;
     await vscode.commands.executeCommand("neuroOj.configureServer");
+    assert.equal(statusBar.command, undefined);
     assert.match(statusBar.text, /school-a · main:1001/);
     cases.push("切换服务器不沿用他处的用户资料，切回恢复原选题");
     await vscode.commands.executeCommand("neuroOj.logout");
