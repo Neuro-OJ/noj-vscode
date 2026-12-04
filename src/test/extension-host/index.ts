@@ -15,7 +15,8 @@ export async function run(): Promise<void> {
     errors: string[] = [];
   let chosenDomain = "school-a",
     version = "v1",
-    revoked = false;
+    revoked = false,
+    resultVisibility: "hidden" | "cases" = "hidden";
   const submitted: Array<{ domain: string; body: Record<string, unknown> }> =
     [];
   const domains = ["school-a", "school-b"].map((slug) => ({
@@ -71,7 +72,10 @@ export async function run(): Promise<void> {
           409,
         );
       submitted.push({ domain, body });
-      return send({ data: { id: "host-submission", status: "pending" } }, 201);
+      return send(
+        { data: { id: "host-submission", public_id: "42", status: "pending" } },
+        201,
+      );
     }
     if (resource === "submissions/host-submission")
       return send({
@@ -79,7 +83,8 @@ export async function run(): Promise<void> {
           id: "host-submission",
           problem_id: "source-problem",
           file_name: "submission.py",
-          result_visibility: "hidden",
+          status: resultVisibility === "cases" ? "finished" : undefined,
+          result_visibility: resultVisibility,
           result: {
             score: 9876,
             time_ms: 999,
@@ -392,10 +397,54 @@ export async function run(): Promise<void> {
       ),
     );
     assert(!notices.some((line) => line.includes("98.76")));
-    cases.push("真实提交命令携带使用域与版本，隐藏反馈不进入宿主输出");
+    const resultFile = () => {
+      const entry = output
+        .filter(({ line }) => line.includes(" · 结果文件 "))
+        .pop();
+      assert(entry, "应记录结果文件路径");
+      return vscode.Uri.file(entry.line.split(" · 结果文件 ")[1]);
+    };
+    const hiddenFile = resultFile();
+    const hiddenReport = Buffer.from(
+      await vscode.workspace.fs.readFile(hiddenFile),
+    ).toString("utf8");
+    const hidden = JSON.parse(hiddenReport);
+    assert.equal(hidden.submissionId, "42");
+    assert.equal(hidden.feedback.hidden, true);
+    assert.equal(hidden.feedback.score, null);
+    assert.equal(hidden.feedback.timeMs, undefined);
+    assert.equal(hidden.feedback.memoryKb, undefined);
+    assert(!hiddenReport.includes("FORBIDDEN_EVALUATOR_TEXT"));
+    cases.push("真实提交携带使用域与版本，隐藏结果文件只保存回执");
+
+    await vscode.workspace
+      .getConfiguration("neuroOj")
+      .update(
+        "submissionReportRetention",
+        1,
+        vscode.ConfigurationTarget.Global,
+      );
+    resultVisibility = "cases";
+    await vscode.commands.executeCommand("neuroOj.submit");
+    assert.equal(submitted.length, 2);
+    const visibleReport = JSON.parse(
+      Buffer.from(await vscode.workspace.fs.readFile(resultFile())).toString(
+        "utf8",
+      ),
+    );
+    assert.equal(visibleReport.feedback.output, "FORBIDDEN_EVALUATOR_TEXT");
+    assert(
+      !output.some(({ line }) => line.includes("FORBIDDEN_EVALUATOR_TEXT")),
+    );
+    await assert.rejects(async () => vscode.workspace.fs.stat(hiddenFile), {
+      code: "FileNotFound",
+    });
+    cases.push("可见评测输出只进入结果文件，并按保留数量清理旧报告");
+    await vscode.window.showTextDocument(code);
+
     version = "v3";
     await vscode.commands.executeCommand("neuroOj.submit");
-    assert.equal(submitted.length, 1);
+    assert.equal(submitted.length, 2);
     assert.equal(code.getText(), source);
     assert(notices.some((line) => line.includes("当前文件保留")));
     cases.push("版本冲突保留实际文件，拒绝静默更新版本提交");
@@ -428,7 +477,7 @@ export async function run(): Promise<void> {
     assert.equal(statusBar.command, "neuroOj.login");
     await vscode.commands.executeCommand("neuroOj.submit");
     assert(notices.includes("请先登录 Neuro OJ"));
-    assert.equal(submitted.length, 1);
+    assert.equal(submitted.length, 2);
     cases.push("已注册退出命令清除真实宿主会话");
     writeReport("passed");
   } catch (error) {

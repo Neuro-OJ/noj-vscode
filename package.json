@@ -247,6 +247,12 @@
           "maximum": 1800,
           "description": "等待单次评测结果的最长时间（秒）。"
         },
+        "neuroOj.submissionReportRetention": {
+          "type": "integer",
+          "default": 20,
+          "minimum": 1,
+          "description": "保留最近多少份提交结果文件。保存新结果时自动清理旧文件。"
+        },
         "neuroOj.localJudgeBinary": {
           "type": "string",
           "default": "noj-judge",

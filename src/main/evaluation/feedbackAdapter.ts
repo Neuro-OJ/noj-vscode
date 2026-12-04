@@ -307,24 +307,8 @@ export function buildSubmissionFeedback(
   detail: SubmissionDetail,
   feedbackPayload?: Record<string, unknown> | null,
 ): EvaluationFeedback {
-  if (detail.result_visibility === "hidden") {
-    return {
-      source: "submission",
-      title,
-      status: "已受理",
-      score: null,
-      maxScore: 100,
-      hidden: true,
-      summary: "结果按比赛规则暂未公开",
-      dimensions: [],
-      badcases: [],
-      traces: [],
-      locations: [],
-    };
-  }
-
   const fb = asRecord(feedbackPayload);
-  if (fb?.visible === false) {
+  if (detail.result_visibility === "hidden" || fb?.visible === false) {
     return {
       source: "submission",
       title,

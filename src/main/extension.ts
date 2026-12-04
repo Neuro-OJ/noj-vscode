@@ -119,10 +119,18 @@ export async function activate(
       runSelfTestCommand(host),
     ),
     vscode.commands.registerCommand("neuroOj.submit", () =>
-      runSubmitCommand(host),
+      runSubmitCommand(
+        host,
+        vscode.Uri.joinPath(context.globalStorageUri, "submission-reports")
+          .fsPath,
+      ),
     ),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("neuroOj")) void session.initializeApi();
+      if (
+        event.affectsConfiguration("neuroOj.serverUrl") ||
+        event.affectsConfiguration("neuroOj.requestTimeoutSeconds")
+      )
+        void session.initializeApi();
     }),
   );
 

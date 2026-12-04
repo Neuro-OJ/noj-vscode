@@ -17,6 +17,7 @@ Neuro OJ 公开 `/api/v1` 接口完成认证、工作区拉题、云端自测、
 - **单文件 & 多文件 ZIP 提交（`neuroOj.submit`）**：
   - 内置 ZIP 打包器按 `.nojignore` 过滤，并排除各级目录中的 `.env` 和 `.env.*`。提交前可在 Neuro OJ 输出面板核对文件清单。
   - 支持单文件 JSON 代码提交与 `artifact` / 多文件项目 `multipart/form-data` ZIP 上传。
+  - 提交详情单独保存为 JSON。可从完成提示打开结果文件，并通过 `neuroOj.submissionReportRetention` 设置保留数量（默认 20 份，保存新结果时清理最旧的文件）。
 - **云端 Self-Test（`neuroOj.selfTest`）与可视化评测报告**：
   - 调用 `/api/v1/domains/:slug/problems/:reference/self-tests` 发起自测并轮询结果。
   - 兼容 `/feedback` 结构化反馈接口（旧后端 404 时自动回退到 `SubmissionDetail`），在 Webview 中展示得分与状态、Token/成本/延迟摘要、纯 SVG 能力雷达图、Badcase 左右对比、LLM Trace 瀑布流，以及点击文件行号跳转源码。
