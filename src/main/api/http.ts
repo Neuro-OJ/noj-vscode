@@ -17,15 +17,26 @@ export interface HttpResponse {
 
 export type HttpTransport = (request: HttpRequest) => Promise<HttpResponse>;
 
+const LOOPBACK_ADDRESS =
+  /^(?:localhost\.?|127(?:\.\d{1,3}){3}|\[::1\])(?=[:/?#]|$)/i;
+
 /** 校验并规范化用户配置的网站地址。 */
 export function normalizeServerUrl(value: string): string {
-  const input = value.trim();
+  const input = value.trim().replace(/^(https?)\\:(?=\/\/)/i, "$1:");
   if (!input) {
     throw new Error("请先配置 Neuro OJ 网站地址");
   }
+  const hasProtocol = /^(?:https?:|[a-z][a-z\d+.-]*:\/\/)/i.test(input);
+  const address = input.replace(/^\/\//, "");
+  if (!address || /^[\\/]/.test(address)) {
+    throw new Error("Neuro OJ 网站地址格式无效");
+  }
+  const isLoopback = LOOPBACK_ADDRESS.test(address);
   let url: URL;
   try {
-    url = new URL(input);
+    url = new URL(
+      hasProtocol ? input : `${isLoopback ? "http" : "https"}://${address}`,
+    );
   } catch {
     throw new Error("Neuro OJ 网站地址格式无效");
   }
@@ -39,6 +50,31 @@ export function normalizeServerUrl(value: string): string {
   url.search = "";
   url.pathname = url.pathname.replace(/\/+$/, "");
   return url.toString().replace(/\/$/, "");
+}
+
+/** 为错误使用 HTTPS 的本机端口提供可选的 HTTP 地址。 */
+export function getLoopbackHttpAlternative(
+  serverUrl: string,
+  error: unknown,
+): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const code = (error as NodeJS.ErrnoException).code;
+  if (
+    code !== "ERR_SSL_WRONG_VERSION_NUMBER" &&
+    !(code === "EPROTO" && /wrong[ _]version[ _]number/i.test(error.message))
+  ) {
+    return undefined;
+  }
+
+  const url = new URL(serverUrl);
+  if (url.protocol !== "https:" || !LOOPBACK_ADDRESS.test(url.hostname)) {
+    return undefined;
+  }
+
+  const port = url.port || "443";
+  url.protocol = "http:";
+  url.port = port;
+  return normalizeServerUrl(url.href);
 }
 
 /** 构造标准 `multipart/form-data` 请求体（表单字段排在文件前，满足流式解析）。 */

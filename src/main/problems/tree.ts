@@ -51,7 +51,10 @@ export class ProblemsTreeProvider implements vscode.TreeDataProvider<ProblemItem
 }
 
 export class ProblemItem extends vscode.TreeItem {
-  private constructor(label: string) {
+  private constructor(
+    label: string,
+    readonly problemData?: Problem,
+  ) {
     super(label, vscode.TreeItemCollapsibleState.None);
   }
 
@@ -62,7 +65,10 @@ export class ProblemItem extends vscode.TreeItem {
   }
 
   static problem(problem: Problem, selected: boolean): ProblemItem {
-    const item = new ProblemItem(`${problem.display_id} · ${problem.title}`);
+    const item = new ProblemItem(
+      `${problem.display_id} · ${problem.title}`,
+      problem,
+    );
     item.description = selected
       ? "当前题目"
       : difficultyLabel(problem.difficulty);

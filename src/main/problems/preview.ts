@@ -23,6 +23,6 @@ export async function runPreviewStatement(
       reference: target.reference,
     });
   } catch (error) {
-    await host.handleError("加载题面失败", error);
+    await host.handleError("Problems", "加载题面失败", error);
   }
 }

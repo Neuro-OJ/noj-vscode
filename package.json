@@ -223,8 +223,8 @@
       "properties": {
         "neuroOj.serverUrl": {
           "type": "string",
-          "default": "http://localhost:3000",
-          "description": "Neuro OJ 网站地址，例如 https://noj.example.com。"
+          "default": "https://neuro-oj.icu",
+          "description": "Neuro OJ 网站地址，可填写域名或完整网址。省略协议时默认使用 HTTPS，本机回环地址默认使用 HTTP。"
         },
         "neuroOj.requestTimeoutSeconds": {
           "type": "number",

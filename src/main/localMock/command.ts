@@ -163,10 +163,10 @@ export async function runLocalMockCommand(host: WorkflowHost): Promise<void> {
         },
       );
 
-      logFeedbackSummary(host.output, feedback);
+      logFeedbackSummary(host.output, "LocalMock", feedback);
       openReportWebview(feedback, workspaceRoot);
     } catch (error) {
-      await host.handleError("本地 Mock 运行失败", error);
+      await host.handleError("LocalMock", "本地 Mock 运行失败", error);
     } finally {
       await mockServer.close().catch(() => {});
     }

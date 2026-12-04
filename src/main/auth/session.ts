@@ -1,14 +1,15 @@
 import * as vscode from "vscode";
-import { ApiError, NeuroOjApi } from "../api/client";
-import { normalizeServerUrl } from "../api/http";
+import { ApiError, NeuroOjApi, type SessionCredential } from "../api/client";
+import { getLoopbackHttpAlternative, normalizeServerUrl } from "../api/http";
 import { draftKeysToClear } from "../problems/drafts";
 import type { User } from "../types";
-import { messageOf, showError } from "../ui/messages";
+import { messageOf, showError, writeLog } from "../ui/messages";
 
-const USER_KEY = "neuroOj.user";
+const COOKIE_SECRET_PREFIX = "cookie ";
+const DEFAULT_SERVER_URL = "https://neuro-oj.icu";
 
 interface SessionOptions {
-  output: vscode.OutputChannel;
+  output: vscode.LogOutputChannel;
   onAuthenticated(notify?: boolean): Promise<unknown>;
   onSignedOut(message: string): void;
   onStatusChanged(): void;
@@ -27,25 +28,64 @@ export function createSession(
 ) {
   let api: NeuroOjApi;
   let currentServerUrl = "";
+  let activeUser: User | undefined;
 
   async function initializeApi(): Promise<void> {
     try {
       const config = vscode.workspace.getConfiguration("neuroOj");
       const serverUrl = normalizeServerUrl(
-        config.get<string>("serverUrl", "http://localhost:3000"),
+        config.get<string>("serverUrl", DEFAULT_SERVER_URL),
       );
       currentServerUrl = serverUrl;
+      activeUser = undefined;
       const timeoutMs = config.get<number>("requestTimeoutSeconds", 15) * 1000;
-      api = new NeuroOjApi(serverUrl, timeoutMs);
-      const token = await context.secrets.get(tokenKey(serverUrl));
-      api.setToken(token);
-      const authenticated = Boolean(token);
+      const sessionApi = new NeuroOjApi(serverUrl, timeoutMs);
+      api = sessionApi;
+      const secret = await context.secrets.get(tokenKey(serverUrl));
+      if (api !== sessionApi) return;
+      if (secret?.startsWith(COOKIE_SECRET_PREFIX)) {
+        sessionApi.setCredential({
+          kind: "cookie",
+          value: secret.slice(COOKIE_SECRET_PREFIX.length),
+        });
+      } else {
+        sessionApi.setToken(secret);
+      }
+      if (secret) {
+        let user = context.globalState.get<User>(userKey(serverUrl));
+        if (!user) {
+          // 旧版本只保存一个未按服务器区分的用户，使用已有凭据确认身份。
+          try {
+            user = await sessionApi.currentUser();
+            if (api !== sessionApi) return;
+            await context.globalState.update(userKey(serverUrl), user);
+          } catch (error) {
+            if (api !== sessionApi) return;
+            if (sessionApi.isCurrentUnauthorized(error)) {
+              await clearSession();
+              return;
+            }
+            writeLog(
+              output,
+              "warn",
+              "Auth",
+              `恢复会话失败：${messageOf(error)}`,
+            );
+          }
+        }
+        if (api !== sessionApi) return;
+        activeUser = user;
+      }
+      const authenticated = Boolean(activeUser);
       await setAuthenticated(authenticated);
+      if (api !== sessionApi) return;
       onStatusChanged();
       if (authenticated) {
         await onAuthenticated(false);
       } else {
-        onSignedOut("请先登录 Neuro OJ");
+        onSignedOut(
+          secret ? "无法恢复会话，请重新登录 Neuro OJ" : "请先登录 Neuro OJ",
+        );
       }
     } catch (error) {
       onConfigurationError(`服务器配置错误：${messageOf(error)}`);
@@ -54,36 +94,48 @@ export function createSession(
 
   async function configureServer(): Promise<void> {
     const config = vscode.workspace.getConfiguration("neuroOj");
-    const current = config.get<string>("serverUrl", "http://localhost:3000");
+    const current = config.get<string>("serverUrl", DEFAULT_SERVER_URL);
     const input = await vscode.window.showInputBox({
       title: "配置 Neuro OJ 服务器",
-      prompt: "请输入网站地址，例如 https://noj.example.com",
+      prompt: "可填写域名或完整网址，例如 neuro-oj.icu、localhost:3000",
       value: current,
       ignoreFocusOut: true,
     });
     if (input === undefined) return;
 
     try {
-      const serverUrl = normalizeServerUrl(input);
+      let serverUrl = normalizeServerUrl(input);
       const timeoutMs = config.get<number>("requestTimeoutSeconds", 15) * 1000;
-      try {
-        await vscode.window.withProgress(
-          {
-            location: vscode.ProgressLocation.Notification,
-            title: "正在连接 Neuro OJ…",
-          },
-          async () => {
-            const probe = new NeuroOjApi(serverUrl, timeoutMs);
-            await probe.checkConnection();
-          },
-        );
-      } catch (error) {
-        const action = await vscode.window.showWarningMessage(
-          `暂时无法连接 ${serverUrl}：${messageOf(error)}`,
-          "仍然保存",
-          "取消",
-        );
-        if (action !== "仍然保存") return;
+      while (true) {
+        try {
+          const probe = new NeuroOjApi(serverUrl, timeoutMs);
+          await vscode.window.withProgress(
+            {
+              location: vscode.ProgressLocation.Notification,
+              title: "正在连接 Neuro OJ…",
+            },
+            () => probe.checkConnection(),
+          );
+          break;
+        } catch (error) {
+          const message = `暂时无法连接 ${serverUrl}\n${messageOf(error)}`;
+          writeLog(output, "warn", "Auth", message);
+          const httpAlternative = getLoopbackHttpAlternative(serverUrl, error);
+          const action = await vscode.window.showWarningMessage(
+            httpAlternative
+              ? `本机端口可能使用 HTTP。可尝试 ${httpAlternative}`
+              : message,
+            ...(httpAlternative ? ["改用 HTTP"] : []),
+            "仍然保存",
+            "取消",
+          );
+          if (action === "改用 HTTP" && httpAlternative) {
+            serverUrl = httpAlternative;
+            continue;
+          }
+          if (action !== "仍然保存") return;
+          break;
+        }
       }
       await config.update(
         "serverUrl",
@@ -95,13 +147,12 @@ export function createSession(
         `Neuro OJ 服务器已设置为 ${serverUrl}`,
       );
     } catch (error) {
-      showError(output, "服务器地址不可用", error);
+      showError(output, "Auth", "服务器地址不可用", error);
     }
   }
 
   async function ensureAuthenticated(): Promise<boolean> {
-    const token = await context.secrets.get(tokenKey(currentServerUrl));
-    if (token) return true;
+    if (activeUser) return true;
     const action = await vscode.window.showWarningMessage(
       "请先登录 Neuro OJ",
       "登录",
@@ -109,7 +160,7 @@ export function createSession(
     );
     if (action === "登录") await login();
     if (action === "使用令牌") await useToken();
-    return Boolean(await context.secrets.get(tokenKey(currentServerUrl)));
+    return Boolean(activeUser);
   }
 
   async function login(): Promise<void> {
@@ -127,10 +178,11 @@ export function createSession(
     });
     if (!password) return;
 
+    const sessionApi = api;
     try {
-      let result: { user: User; token: string };
+      let result: Awaited<ReturnType<NeuroOjApi["login"]>>;
       try {
-        result = await api.login(loginName, password);
+        result = await sessionApi.login(loginName, password);
       } catch (error) {
         if (!(error instanceof ApiError) || error.code !== "TFA_REQUIRED") {
           throw error;
@@ -142,75 +194,115 @@ export function createSession(
           ignoreFocusOut: true,
         });
         if (!code) return;
-        result = await api.login(loginName, password, code);
+        if (api !== sessionApi) {
+          throw new Error("服务器地址已改变，请重新登录");
+        }
+        result = await sessionApi.login(loginName, password, code);
       }
       if (result.user.must_change_password) {
         throw new Error("账号需要先在 Neuro OJ 网站修改初始密码");
       }
-      await saveSession(result.token, result.user);
+      await saveSession(sessionApi, result.credential, result.user);
       vscode.window.showInformationMessage(
         `已登录 Neuro OJ：${result.user.username}`,
       );
       await onAuthenticated();
     } catch (error) {
-      showError(output, "登录失败", error);
+      showError(output, "Auth", "登录失败", error);
     }
   }
 
   async function useToken(): Promise<void> {
-    const token = await vscode.window.showInputBox({
+    const sessionApi = api;
+    const sessionRevision = sessionApi?.sessionRevision;
+    const input = await vscode.window.showInputBox({
       title: "使用 Neuro OJ 访问令牌",
       prompt: "令牌只会保存在系统加密凭据存储中",
       password: true,
       ignoreFocusOut: true,
     });
+    const token = input?.trim();
     if (!token) return;
 
     try {
-      api.setToken(token);
-      const user = await api.currentUser();
+      if (!sessionApi || api !== sessionApi) {
+        throw new Error("服务器地址已改变，请重新验证令牌");
+      }
+      const user = await sessionApi.validateToken(token);
+      if (
+        api !== sessionApi ||
+        sessionApi.sessionRevision !== sessionRevision
+      ) {
+        throw new Error("服务器地址或登录状态已改变，请重新验证令牌");
+      }
       if (user.must_change_password) {
         throw new Error("账号需要先在 Neuro OJ 网站修改初始密码");
       }
-      await saveSession(token, user);
+      await saveSession(sessionApi, { kind: "bearer", value: token }, user);
       vscode.window.showInformationMessage(
         `访问令牌有效，已登录：${user.username}`,
       );
       await onAuthenticated();
     } catch (error) {
-      api.setToken(undefined);
-      showError(output, "令牌验证失败", error);
+      showError(output, "Auth", "令牌验证失败", error);
     }
   }
 
   async function logout(): Promise<void> {
+    const sessionApi = api;
+    const revision = sessionApi?.sessionRevision;
+    if (!sessionApi) return;
     try {
-      await api.logout();
+      await sessionApi.logout();
     } catch (error) {
-      output.appendLine(`[退出登录] 服务端会话注销失败：${messageOf(error)}`);
+      writeLog(
+        output,
+        "warn",
+        "Auth",
+        `服务端会话注销失败：${messageOf(error)}`,
+      );
     } finally {
-      await clearSession();
-      vscode.window.showInformationMessage("已退出 Neuro OJ");
+      if (api === sessionApi && sessionApi.sessionRevision === revision) {
+        await clearSession();
+        vscode.window.showInformationMessage("已退出 Neuro OJ");
+      }
     }
   }
 
   async function handleAuthenticatedError(error: unknown): Promise<void> {
-    if (error instanceof ApiError && error.status === 401) {
+    if (api?.isCurrentUnauthorized(error)) {
       await clearSession();
     }
   }
 
-  async function saveSession(token: string, user: User): Promise<void> {
-    await context.secrets.store(tokenKey(currentServerUrl), token);
-    await context.globalState.update(USER_KEY, user);
-    api.setToken(token);
+  async function saveSession(
+    sessionApi: NeuroOjApi,
+    credential: SessionCredential,
+    user: User,
+  ): Promise<void> {
+    if (api !== sessionApi) throw new Error("服务器地址已改变，请重新登录");
+    const server = currentServerUrl;
+    const secret =
+      credential.kind === "cookie"
+        ? COOKIE_SECRET_PREFIX + credential.value
+        : credential.value;
+    await context.secrets.store(tokenKey(server), secret);
+    if (api !== sessionApi) throw new Error("服务器地址已改变，请重新登录");
+    await context.globalState.update(userKey(server), user);
+    if (api !== sessionApi) throw new Error("服务器地址已改变，请重新登录");
+    sessionApi.setCredential(credential);
+    activeUser = user;
     await setAuthenticated(true);
     onStatusChanged();
   }
 
   async function clearSession(): Promise<void> {
+    const sessionApi = api;
     const server = currentServerUrl;
-    const actor = context.globalState.get<User>(USER_KEY)?.id ?? "";
+    const actor = activeUser?.id ?? "";
+    activeUser = undefined;
+    sessionApi.setCredential(undefined);
+    const revision = sessionApi.sessionRevision;
     await context.secrets.delete(tokenKey(server));
     for (const key of draftKeysToClear(
       context.globalState.keys(),
@@ -219,8 +311,9 @@ export function createSession(
     )) {
       await context.globalState.update(key, undefined);
     }
-    await context.globalState.update(USER_KEY, undefined);
-    api.setToken(undefined);
+    if (api !== sessionApi || sessionApi.sessionRevision !== revision) return;
+    await context.globalState.update(userKey(server), undefined);
+    if (api !== sessionApi || sessionApi.sessionRevision !== revision) return;
     onSignedOut("请先登录 Neuro OJ");
     await setAuthenticated(false);
     onStatusChanged();
@@ -236,7 +329,7 @@ export function createSession(
     handleAuthenticatedError,
     getApi: () => api,
     getServerUrl: () => currentServerUrl,
-    getUser: () => context.globalState.get<User>(USER_KEY),
+    getUser: () => activeUser,
   };
 }
 
@@ -251,4 +344,8 @@ async function setAuthenticated(value: boolean): Promise<void> {
 /** 每个服务器使用独立 SecretStorage 槽位，防止切换地址时向新站点发送旧 JWT。 */
 function tokenKey(serverUrl: string): string {
   return `neuroOj.token:${serverUrl}`;
+}
+
+function userKey(serverUrl: string): string {
+  return `neuroOj.user:${serverUrl}`;
 }

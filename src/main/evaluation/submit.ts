@@ -3,6 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { ApiError } from "../api/client";
 import type { SubmissionDetail } from "../types";
+import { writeLog } from "../ui/messages";
 import { inferEntryFile } from "../workspace/config";
 import {
   saveDirtyDocumentsInWorkspace,
@@ -71,12 +72,17 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
       try {
         zipBundle = await packWorkspaceZip(workspaceRoot);
       } catch (error) {
-        await host.handleError("ZIP 打包失败", error);
+        await host.handleError("Submit", "ZIP 打包失败", error);
         return;
       }
-      host.output.appendLine(`\n[ZIP 文件清单] ${target.reference}`);
+      writeLog(
+        host.output,
+        "info",
+        "Submit",
+        `ZIP 文件清单 · ${target.reference}`,
+      );
       for (const file of zipBundle.files) {
-        host.output.appendLine(JSON.stringify(file));
+        writeLog(host.output, "info", "Submit", JSON.stringify(file));
       }
       host.output.show(true);
       const confirmZip = await vscode.window.showInformationMessage(
@@ -232,15 +238,12 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
                   target.versionId,
                 );
 
-        host.output.appendLine(`\n[提交] ${target.reference} ${target.title}`);
-        host.output.appendLine(
-          mode === "zip"
-            ? `产物：多文件 ZIP（${zipBundle?.files.length ?? 0} 个文件）`
-            : mode === "prediction" && predictionFile
-              ? `预测文件：${predictionFile.filePath}`
-              : `文件：${document!.fileName}`,
+        writeLog(
+          host.output,
+          "info",
+          "Submit",
+          `已提交 ${target.reference}（提交编号：${created.public_id ?? created.id}）`,
         );
-        host.output.appendLine(`提交编号：${created.public_id ?? created.id}`);
 
         return await pollSubmission(
           () => api.domainSubmission(target.domainSlug, created.id),
@@ -269,7 +272,7 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
         "作答版本已变化，当前文件保留。请刷新并重新选择题目，确认新题面后再次提交。",
       );
     }
-    await host.handleError("提交或评测失败", error);
+    await host.handleError("Submit", "提交或评测失败", error);
   }
 }
 
@@ -279,7 +282,7 @@ async function showSubmissionResult(
   detail: SubmissionDetail,
 ): Promise<void> {
   if (detail.result_visibility === "hidden") {
-    host.output.appendLine("已受理，结果按比赛规则暂未公开");
+    writeLog(host.output, "info", "Submit", "已受理，结果按比赛规则暂未公开");
     host.output.show(true);
     vscode.window.showInformationMessage("Neuro OJ：提交已受理，结果暂未公开");
     return;
@@ -294,7 +297,7 @@ async function showSubmissionResult(
     detail,
     rawFeedback,
   );
-  logFeedbackSummary(host.output, feedback);
+  logFeedbackSummary(host.output, "Submit", feedback);
 
   if (detail.status === "error") {
     vscode.window.showErrorMessage("Neuro OJ 评测失败，详情已写入输出面板");

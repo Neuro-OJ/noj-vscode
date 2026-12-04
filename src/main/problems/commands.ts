@@ -2,7 +2,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { ApiError, type NeuroOjApi } from "../api/client";
 import type { Domain, Problem, SelectedProblem, User } from "../types";
-import { messageOf, showError } from "../ui/messages";
+import { messageOf, showError, writeLog } from "../ui/messages";
 import { syncWorkspaceProblemVersion } from "../workspace/config";
 import { draftKey } from "./drafts";
 import type { ProblemsTreeProvider } from "./tree";
@@ -13,7 +13,7 @@ const DOMAIN_KEY = "neuroOj.domain";
 
 interface ProblemCommandOptions {
   tree: ProblemsTreeProvider;
-  output: vscode.OutputChannel;
+  output: vscode.LogOutputChannel;
   getApi(): NeuroOjApi;
   getServerUrl(): string;
   getUser(): User | undefined;
@@ -90,7 +90,14 @@ export function createProblemCommands(
     } catch (error) {
       await handleAuthenticatedError(error);
       tree.setMessage(`加载失败：${messageOf(error)}`);
-      if (notify) showError(output, "加载题目失败", error);
+      if (notify) showError(output, "Problems", "加载题目失败", error);
+      else
+        writeLog(
+          output,
+          "error",
+          "Problems",
+          `加载题目失败：${messageOf(error)}`,
+        );
       return [];
     }
   }
@@ -119,7 +126,7 @@ export function createProblemCommands(
       updateStatusBar();
       await refreshProblems();
     } catch (error) {
-      showError(output, "切换工作空间失败", error);
+      showError(output, "Problems", "切换工作空间失败", error);
     }
   }
 
@@ -142,13 +149,23 @@ export function createProblemCommands(
     if (!chosen) return undefined;
     const domain = context.globalState.get<Domain>(domainKey());
     if (!domain) return undefined;
+    const reference = chosen.display_id;
+    if (!reference) {
+      showError(
+        output,
+        "Problems",
+        "无法选择题目",
+        new Error("题目缺少公开题号，请刷新题库后重试"),
+      );
+      return undefined;
+    }
 
     let versionId: string | null = null;
     let version: number | null = null;
     let submissionMode: "code" | "artifact" | "prediction" = "code";
     let judgeType: "dual" | "oi" = "dual";
     try {
-      const detail = await getApi().domainProblem(domain.slug, chosen.id);
+      const detail = await getApi().domainProblem(domain.slug, reference);
       const rawMode =
         detail.submission_mode ?? detail.content.submission_mode ?? "code";
       if (rawMode === "ui") {
@@ -176,7 +193,12 @@ export function createProblemCommands(
       versionId = detail.version_id;
       version = detail.version;
     } catch (err) {
-      showError(output, "读取题目版本失败", err);
+      showError(
+        output,
+        "Problems",
+        `读取题目版本失败（${domain.slug}/${reference}）`,
+        err,
+      );
       return undefined;
     }
     if (!versionId) {
@@ -188,9 +210,9 @@ export function createProblemCommands(
 
     const selected: SelectedProblem = {
       domainSlug: domain.slug,
-      reference: chosen.display_id,
+      reference,
       id: chosen.id,
-      displayId: chosen.display_id,
+      displayId: reference,
       title: chosen.title,
       versionId,
       version,
@@ -203,7 +225,7 @@ export function createProblemCommands(
     if (primaryRoot) rootsToSync.add(path.resolve(primaryRoot));
     for (const candidate of getCandidateWorkspaceRoots(
       domain.slug,
-      chosen.display_id,
+      reference,
     )) {
       rootsToSync.add(path.resolve(candidate));
     }
@@ -213,7 +235,12 @@ export function createProblemCommands(
         selected,
         getServerUrl(),
       ).catch((err) => {
-        output.appendLine(`[警告] 同步工作区题目版本失败：${messageOf(err)}`);
+        writeLog(
+          output,
+          "warn",
+          "Workspace",
+          `同步工作区题目版本失败：${messageOf(err)}`,
+        );
       });
     }
     tree.markSelected(selected);
@@ -281,7 +308,9 @@ export function createProblemCommands(
         const save = Promise.resolve(
           context.globalState.update(key, document.getText()),
         )
-          .catch((error) => showError(output, "保存模板草稿失败", error))
+          .catch((error) =>
+            showError(output, "Problems", "保存模板草稿失败", error),
+          )
           .finally(() => {
             pendingDraftSaves.delete(save);
           });
@@ -305,7 +334,7 @@ export function createProblemCommands(
           "作答版本已变化。原文件和草稿保留，请重新选择题目确认新版本。",
         );
       } else {
-        showError(output, "读取版本模板失败", error);
+        showError(output, "Problems", "读取版本模板失败", error);
       }
     }
   }
@@ -348,7 +377,7 @@ export function createProblemCommands(
         page++;
       }
     } catch (error) {
-      showError(output, "读取版本沿革失败", error);
+      showError(output, "Problems", "读取版本沿革失败", error);
     }
   }
 
