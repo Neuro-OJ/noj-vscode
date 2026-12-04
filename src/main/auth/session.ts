@@ -27,7 +27,7 @@ export function createSession(
     onConfigurationError,
   }: SessionOptions,
 ) {
-  let api: NeuroOjApi;
+  let api: NeuroOjApi | undefined;
   let currentServerUrl = "";
   let activeUser: User | undefined;
 
@@ -89,6 +89,10 @@ export function createSession(
         );
       }
     } catch (error) {
+      api = undefined;
+      currentServerUrl = "";
+      activeUser = undefined;
+      await setAuthenticated(false);
       onConfigurationError(`服务器配置错误：${messageOf(error)}`);
     }
   }
@@ -180,6 +184,15 @@ export function createSession(
     if (!password) return;
 
     const sessionApi = api;
+    if (!sessionApi) {
+      showError(
+        output,
+        "Auth",
+        "登录失败",
+        new Error("服务器配置错误，请先配置有效的 Neuro OJ 服务器地址"),
+      );
+      return;
+    }
     try {
       let result: Awaited<ReturnType<NeuroOjApi["login"]>>;
       try {
@@ -226,7 +239,10 @@ export function createSession(
     if (!token) return;
 
     try {
-      if (!sessionApi || api !== sessionApi) {
+      if (!sessionApi) {
+        throw new Error("服务器配置错误，请先配置有效的 Neuro OJ 服务器地址");
+      }
+      if (api !== sessionApi) {
         throw new Error("服务器地址已改变，请重新验证令牌");
       }
       const user = await sessionApi.validateToken(token);
@@ -299,6 +315,7 @@ export function createSession(
 
   async function clearSession(): Promise<void> {
     const sessionApi = api;
+    if (!sessionApi) return;
     const server = currentServerUrl;
     const actor = activeUser?.id ?? "";
     activeUser = undefined;
@@ -326,7 +343,7 @@ export function createSession(
     useToken,
     logout,
     handleAuthenticatedError,
-    getApi: () => api,
+    getApi: () => api as NeuroOjApi,
     getServerUrl: () => currentServerUrl,
     getUser: () => activeUser,
   };
