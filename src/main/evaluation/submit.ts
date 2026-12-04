@@ -1,9 +1,9 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { ApiError } from "../api/client";
+import { ApiError, type NeuroOjApi } from "../api/client";
 import type { SubmissionDetail } from "../types";
-import { writeLog } from "../ui/messages";
+import { messageOf, writeLog } from "../ui/messages";
 import { inferEntryFile } from "../workspace/config";
 import {
   saveDirtyDocumentsInWorkspace,
@@ -21,7 +21,6 @@ import {
 import { packWorkspaceZip } from "../workspace/zipBuilder";
 import { buildSubmissionFeedback } from "./feedbackAdapter";
 import { pollSubmission } from "./polling";
-import { logFeedbackSummary } from "./reportOutput";
 import { openReportWebview } from "./reportWebview";
 import {
   isSupportedPredictionFile,
@@ -29,13 +28,21 @@ import {
   resolvePredictionFile,
   resolveSubmissionTransportMode,
 } from "./submissionFiles";
+import {
+  DEFAULT_SUBMISSION_REPORT_RETENTION,
+  saveSubmissionReport,
+} from "./submissionReports";
 
 let zipPreparationInProgress = false;
 
 /** 统一提交流程：按题目模式分别支持单文件代码、多文件 ZIP 产物与单文件预测结果提交，并展示可视化报告。 */
-export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
+export async function runSubmitCommand(
+  host: WorkflowHost,
+  reportDirectory: string,
+): Promise<void> {
   if (!(await host.ensureAuthenticated())) return;
   const api = host.getApi();
+  const serverUrl = host.getServerUrl();
   const sessionRevision = api.sessionRevision;
   const target = await resolveTargetProblem(host);
   if (!target) return;
@@ -45,8 +52,7 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
 
   let zipBundle: { buffer: Buffer; files: string[] } | undefined;
   let document: vscode.TextDocument | undefined;
-  let predictionFile:
-    { filePath: string; fileName: string; buffer: Buffer } | undefined;
+  let predictionFile: { fileName: string; buffer: Buffer } | undefined;
 
   if (mode === "zip") {
     if (zipPreparationInProgress) {
@@ -170,7 +176,17 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
       return;
     }
 
-    const buffer = await fs.readFile(resolvedPath);
+    let buffer: Buffer;
+    try {
+      buffer = await fs.readFile(resolvedPath);
+    } catch (error) {
+      await host.handleError(
+        "Submit",
+        `读取预测文件 ${path.basename(resolvedPath)} 失败`,
+        error,
+      );
+      return;
+    }
     if (buffer.length === 0) {
       vscode.window.showWarningMessage(
         `预测文件 ${path.basename(resolvedPath)} 为空，未提交`,
@@ -184,7 +200,7 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
       "提交评测",
     );
     if (confirmPred !== "提交评测") return;
-    predictionFile = { filePath: resolvedPath, fileName, buffer };
+    predictionFile = { fileName, buffer };
   } else {
     document = await resolvePythonDocument(target.entryFile, workspaceRoot);
     if (!document) return;
@@ -202,7 +218,7 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
 
   try {
     const config = vscode.workspace.getConfiguration("neuroOj");
-    const detail = await vscode.window.withProgress(
+    const { detail, submissionId } = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
         title: `Neuro OJ · ${target.reference}`,
@@ -245,7 +261,7 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
           `已提交 ${target.reference}（提交编号：${created.public_id ?? created.id}）`,
         );
 
-        return await pollSubmission(
+        const detail = await pollSubmission(
           () => api.domainSubmission(target.domainSlug, created.id),
           {
             intervalMs: config.get<number>("pollIntervalSeconds", 2) * 1000,
@@ -262,10 +278,22 @@ export async function runSubmitCommand(host: WorkflowHost): Promise<void> {
             },
           },
         );
+        return { detail, submissionId: created.public_id ?? created.id };
       },
     );
 
-    await showSubmissionResult(host, target, detail);
+    await showSubmissionResult(host, target, detail, {
+      api,
+      serverUrl,
+      submissionId,
+      directory: reportDirectory,
+      retention: vscode.workspace
+        .getConfiguration("neuroOj")
+        .get<number>(
+          "submissionReportRetention",
+          DEFAULT_SUBMISSION_REPORT_RETENTION,
+        ),
+    });
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       vscode.window.showWarningMessage(
@@ -280,35 +308,109 @@ async function showSubmissionResult(
   host: WorkflowHost,
   target: ResolvedTarget,
   detail: SubmissionDetail,
+  {
+    api,
+    serverUrl,
+    submissionId,
+    directory,
+    retention,
+  }: {
+    api: NeuroOjApi;
+    serverUrl: string;
+    submissionId: string;
+    directory: string;
+    retention: number;
+  },
 ): Promise<void> {
-  if (detail.result_visibility === "hidden") {
-    writeLog(host.output, "info", "Submit", "已受理，结果按比赛规则暂未公开");
-    host.output.show(true);
-    vscode.window.showInformationMessage("Neuro OJ：提交已受理，结果暂未公开");
-    return;
-  }
-
-  const rawFeedback = await host
-    .getApi()
-    .domainSubmissionFeedback(target.domainSlug, detail.id)
-    .catch(() => null);
+  const rawFeedback =
+    detail.result_visibility === "hidden"
+      ? null
+      : await api
+          .domainSubmissionFeedback(target.domainSlug, detail.id)
+          .catch(() => null);
   const feedback = buildSubmissionFeedback(
     `${target.reference} ${target.title}`,
     detail,
     rawFeedback,
   );
-  logFeedbackSummary(host.output, "Submit", feedback);
-
-  if (detail.status === "error") {
-    vscode.window.showErrorMessage("Neuro OJ 评测失败，详情已写入输出面板");
-  } else {
-    const score =
-      feedback.score !== null
-        ? `${feedback.score.toFixed(2)} 分`
-        : "结果已完成";
-    vscode.window.showInformationMessage(`Neuro OJ 评测完成：${score}`);
+  let filePath: string | undefined;
+  try {
+    const saved = await saveSubmissionReport(
+      directory,
+      {
+        serverUrl,
+        submissionId: detail.public_id ?? submissionId,
+        domainSlug: target.domainSlug,
+        reference: target.reference,
+        versionId: target.versionId,
+        feedback,
+      },
+      retention,
+    );
+    filePath = saved.filePath;
+    if (saved.cleanupError) {
+      writeLog(
+        host.output,
+        "warn",
+        "Submit",
+        `清理旧结果文件失败：${messageOf(saved.cleanupError)}`,
+      );
+    }
+  } catch (error) {
+    writeLog(
+      host.output,
+      "warn",
+      "Submit",
+      `保存结果文件失败：${messageOf(error)}`,
+    );
   }
-  openReportWebview(feedback, target.workspaceRoot ?? host.getWorkspaceRoot());
+
+  const isError = !feedback.hidden && detail.status === "error";
+  const summary = feedback.hidden
+    ? "已受理，结果按比赛规则暂未公开"
+    : isError
+      ? "评测失败"
+      : feedback.score === null
+        ? "评测完成"
+        : `评测完成，得分 ${feedback.score.toFixed(2)} 分`;
+  writeLog(
+    host.output,
+    isError ? "error" : "info",
+    "Submit",
+    filePath ? `${summary} · 结果文件 ${filePath}` : summary,
+  );
+  const actions = filePath ? ["打开结果文件"] : [];
+  const notification = isError
+    ? vscode.window.showErrorMessage(`Neuro OJ：${summary}`, ...actions)
+    : vscode.window.showInformationMessage(`Neuro OJ：${summary}`, ...actions);
+  void Promise.resolve(notification)
+    .then(async (action) => {
+      if (action === "打开结果文件" && filePath) {
+        await vscode.window.showTextDocument(vscode.Uri.file(filePath), {
+          preview: true,
+        });
+      }
+    })
+    .catch((error) => {
+      void vscode.window.showWarningMessage(
+        `无法打开提交结果文件：${messageOf(error)}`,
+      );
+    });
+  if (!feedback.hidden) {
+    try {
+      openReportWebview(
+        feedback,
+        target.workspaceRoot ?? host.getWorkspaceRoot(),
+      );
+    } catch (error) {
+      writeLog(
+        host.output,
+        "warn",
+        "Submit",
+        `打开可视化报告失败：${messageOf(error)}`,
+      );
+    }
+  }
 }
 
 function statusLabel(status: SubmissionDetail["status"]): string {

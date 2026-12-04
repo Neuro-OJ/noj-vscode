@@ -4,7 +4,7 @@ import { ApiError, type NeuroOjApi } from "../api/client";
 import type { Domain, Problem, SelectedProblem, User } from "../types";
 import { messageOf, showError, writeLog } from "../ui/messages";
 import { syncWorkspaceProblemVersion } from "../workspace/config";
-import { draftKey } from "./drafts";
+import { type createDraftStore, draftKey } from "./drafts";
 import type { ProblemsTreeProvider } from "./tree";
 
 const SELECTED_PROBLEM_KEY = "neuroOj.selectedProblem";
@@ -13,6 +13,7 @@ const DOMAIN_KEY = "neuroOj.domain";
 
 interface ProblemCommandOptions {
   tree: ProblemsTreeProvider;
+  drafts: ReturnType<typeof createDraftStore>;
   output: vscode.LogOutputChannel;
   getApi(): NeuroOjApi;
   getServerUrl(): string;
@@ -26,6 +27,7 @@ export function createProblemCommands(
   context: vscode.ExtensionContext,
   {
     tree,
+    drafts,
     output,
     getApi,
     getServerUrl,
@@ -35,8 +37,6 @@ export function createProblemCommands(
     updateStatusBar,
   }: ProblemCommandOptions,
 ) {
-  const pendingDraftSaves = new Set<Promise<void>>();
-
   function getDomain(): Domain | undefined {
     return context.globalState.get<Domain>(domainKey());
   }
@@ -120,8 +120,6 @@ export function createProblemCommands(
     try {
       const domain = await pickDomain(await getApi().domains());
       if (!domain) return;
-      // Domain selection and drafts share the same Memento storage snapshot.
-      await Promise.all(pendingDraftSaves);
       await context.globalState.update(domainKey(), domain);
       updateStatusBar();
       await refreshProblems();
@@ -271,8 +269,7 @@ export function createProblemCommands(
       selected.versionId,
     );
     try {
-      await Promise.all(pendingDraftSaves);
-      let content = context.globalState.get<string>(key);
+      let content = await drafts.read(server, actor, key);
       if (content === undefined) {
         const template = await getApi().domainTemplate(
           domain.slug,
@@ -298,23 +295,19 @@ export function createProblemCommands(
         content,
         language: "python",
       });
-      await context.globalState.update(key, content);
       const listener = vscode.workspace.onDidChangeTextDocument((event) => {
         if (
+          getServerUrl() !== server ||
+          getUser()?.id !== actor ||
           event.contentChanges.length === 0 ||
           event.document.uri.toString() !== document.uri.toString()
         )
           return;
-        const save = Promise.resolve(
-          context.globalState.update(key, document.getText()),
-        )
+        void drafts
+          .save(server, actor, key, document.getText())
           .catch((error) =>
             showError(output, "Problems", "保存模板草稿失败", error),
-          )
-          .finally(() => {
-            pendingDraftSaves.delete(save);
-          });
-        pendingDraftSaves.add(save);
+          );
       });
       const close = vscode.workspace.onDidCloseTextDocument((closed) => {
         if (closed.uri.toString() === document.uri.toString()) {

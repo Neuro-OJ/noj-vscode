@@ -1,7 +1,6 @@
 import * as vscode from "vscode";
 import { ApiError, NeuroOjApi, type SessionCredential } from "../api/client";
 import { getLoopbackHttpAlternative, normalizeServerUrl } from "../api/http";
-import { draftKeysToClear } from "../problems/drafts";
 import type { User } from "../types";
 import { messageOf, showError, writeLog } from "../ui/messages";
 
@@ -10,6 +9,7 @@ const DEFAULT_SERVER_URL = "https://neuro-oj.icu";
 
 interface SessionOptions {
   output: vscode.LogOutputChannel;
+  clearDrafts(server: string, actor: string): Promise<void>;
   onAuthenticated(notify?: boolean): Promise<unknown>;
   onSignedOut(message: string): void;
   onStatusChanged(): void;
@@ -20,6 +20,7 @@ export function createSession(
   context: vscode.ExtensionContext,
   {
     output,
+    clearDrafts,
     onAuthenticated,
     onSignedOut,
     onStatusChanged,
@@ -304,12 +305,10 @@ export function createSession(
     sessionApi.setCredential(undefined);
     const revision = sessionApi.sessionRevision;
     await context.secrets.delete(tokenKey(server));
-    for (const key of draftKeysToClear(
-      context.globalState.keys(),
-      server,
-      actor,
-    )) {
-      await context.globalState.update(key, undefined);
+    try {
+      await clearDrafts(server, actor);
+    } catch (error) {
+      writeLog(output, "warn", "Auth", "清理模板草稿失败：" + messageOf(error));
     }
     if (api !== sessionApi || sessionApi.sessionRevision !== revision) return;
     await context.globalState.update(userKey(server), undefined);

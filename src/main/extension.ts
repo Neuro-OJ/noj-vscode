@@ -4,6 +4,7 @@ import { runSelfTestCommand } from "./evaluation/selfTest";
 import { runSubmitCommand } from "./evaluation/submit";
 import { runLocalMockCommand } from "./localMock/command";
 import { createProblemCommands } from "./problems/commands";
+import { createDraftStore } from "./problems/drafts";
 import { runPreviewStatement } from "./problems/preview";
 import { ProblemItem, ProblemsTreeProvider } from "./problems/tree";
 import type { Problem } from "./types";
@@ -29,8 +30,13 @@ export async function activate(
   statusBar.tooltip = "提交代码或产物 ZIP 到 Neuro OJ";
   statusBar.show();
 
+  const drafts = createDraftStore(
+    vscode.Uri.joinPath(context.globalStorageUri, "drafts").fsPath,
+    context.globalState,
+  );
   const session = createSession(context, {
     output,
+    clearDrafts: drafts.clear,
     onAuthenticated: (notify) => problems.refreshProblems(notify),
     onSignedOut: (message) => tree.setMessage(message),
     onStatusChanged: updateStatusBar,
@@ -47,6 +53,7 @@ export async function activate(
   );
   const problems = createProblemCommands(context, {
     tree,
+    drafts,
     output,
     getApi: session.getApi,
     getServerUrl: session.getServerUrl,
@@ -119,10 +126,18 @@ export async function activate(
       runSelfTestCommand(host),
     ),
     vscode.commands.registerCommand("neuroOj.submit", () =>
-      runSubmitCommand(host),
+      runSubmitCommand(
+        host,
+        vscode.Uri.joinPath(context.globalStorageUri, "submission-reports")
+          .fsPath,
+      ),
     ),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("neuroOj")) void session.initializeApi();
+      if (
+        event.affectsConfiguration("neuroOj.serverUrl") ||
+        event.affectsConfiguration("neuroOj.requestTimeoutSeconds")
+      )
+        void session.initializeApi();
     }),
   );
 
