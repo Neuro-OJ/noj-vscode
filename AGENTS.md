@@ -5,6 +5,7 @@
 - 安装与快速上手见 [README.md](README.md)。
 - 扩展配置项及默认值见 [设置文档](docs/settings.md)。
 - 本地开发、测试与打包见 [开发文档](docs/development.md)。
+- 版本发布流程与检查清单见 [发布 SOP](docs/release-sop.md)。
 
 ## GitHub Release 正文
 

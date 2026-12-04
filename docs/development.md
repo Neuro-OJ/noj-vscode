@@ -29,3 +29,7 @@ npm run package
 ```
 
 在 VS Code 命令面板运行「扩展：从 VSIX 安装」，选择生成的 `.vsix` 文件进行试装。
+
+## 发布流程
+
+正式发版与上架流程见 [发布 SOP](release-sop.md)。
