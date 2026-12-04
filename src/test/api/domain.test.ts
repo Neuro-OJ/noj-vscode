@@ -54,8 +54,21 @@ test("域题库和默认版本读取使用显式域契约", async () => {
                 title: "共享题",
                 kind: "ai",
               },
+              {
+                reference: {
+                  display_ref: "1002",
+                  qualified_ref: "school:1002",
+                },
+                title: "域内题",
+                kind: "ai",
+              },
+              {
+                reference: { qualified_ref: "main:1003" },
+                title: "仅有带来源域题号的共享题",
+                kind: "ai",
+              },
             ],
-            total: 1,
+            total: 3,
           }
         : { version_id: "version", version: 3, content: { title: "共享题" } };
       return { status: 200, headers: {}, body: JSON.stringify(value) };
@@ -63,11 +76,44 @@ test("域题库和默认版本读取使用显式域契约", async () => {
   );
   api.setToken("token");
   const list = await api.domainProblems("school");
-  assert.equal(list[0].display_id, "main:1001");
-  assert.equal((await api.domainProblem("school", list[0].id)).version, 3);
-  assert.equal(
-    requests[1].url.pathname,
-    "/api/v1/domains/school/problems/main%3A1001",
+  const references = ["main:1001", "1002", "main:1003"];
+  assert.deepEqual(
+    list.map((problem) => problem.display_id),
+    references,
+  );
+  for (const problem of list) {
+    assert.equal(
+      (await api.domainProblem("school", problem.display_id)).version,
+      3,
+    );
+  }
+  assert.deepEqual(
+    requests.slice(1).map((request) => request.url.pathname),
+    references.map(
+      (reference) => `/api/v1/domains/school/problems/${reference}`,
+    ),
+  );
+});
+
+test("域题库缺少公开题号时报告题目名称", async () => {
+  const api = new NeuroOjApi("https://noj.example.com", 5000, async () => ({
+    status: 200,
+    headers: {},
+    body: JSON.stringify({
+      items: [
+        {
+          reference: { problem_id: "internal-id" },
+          title: "无题号的题目",
+          kind: "ai",
+        },
+      ],
+      total: 1,
+    }),
+  }));
+  api.setToken("token");
+  await assert.rejects(
+    () => api.domainProblems("school"),
+    /无题号的题目.*缺少公开题号/,
   );
 });
 
@@ -92,9 +138,13 @@ test("模板携带所见版本，版本沿革使用同一目标域并分页", as
   await api.domainVersions("school", "main:1001", 2);
   assert.equal(
     requests[0].url.pathname,
-    "/api/v1/domains/school/problems/main%3A1001/template",
+    "/api/v1/domains/school/problems/main:1001/template",
   );
   assert.equal(requests[0].url.searchParams.get("version_id"), "v1");
+  assert.equal(
+    requests[1].url.pathname,
+    "/api/v1/domains/school/problems/main:1001/versions",
+  );
   assert.equal(requests[1].url.searchParams.get("page"), "2");
 });
 
@@ -238,6 +288,10 @@ test("selfTest 与 feedback 接口按域调用并在 404 时优雅回退", async
     r.url.pathname.endsWith("/self-tests"),
   );
   assert.ok(selfTestReq);
+  assert.equal(
+    selfTestReq.url.pathname,
+    "/api/v1/domains/school/problems/main:1001/self-tests",
+  );
   assert.deepEqual(JSON.parse(String(selfTestReq.body)), {
     code: "print(1)",
     language: "python3",

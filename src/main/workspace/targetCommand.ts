@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import type { NeuroOjApi } from "../api/client";
 import type { Domain, Problem, SelectedProblem } from "../types";
+import type { LogArea } from "../ui/messages";
 import {
   readWorkspaceProblemConfig,
   writeWorkspaceProblemConfig,
@@ -30,8 +31,8 @@ export interface WorkflowHost {
   updateSelectedProblem?(selected: SelectedProblem): Promise<void>;
   selectProblem(problem?: Problem): Promise<SelectedProblem | undefined>;
   ensureAuthenticated(): Promise<boolean>;
-  handleError(prefix: string, error: unknown): Promise<void>;
-  readonly output: vscode.OutputChannel;
+  handleError(area: LogArea, prefix: string, error: unknown): Promise<void>;
+  readonly output: vscode.LogOutputChannel;
 }
 
 export async function resolveTargetProblem(

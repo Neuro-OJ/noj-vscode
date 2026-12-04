@@ -72,26 +72,6 @@ export interface EvaluationResult {
   details: Record<string, unknown> | null;
 }
 
-/** 题目详情的版本元数据。 */
-export interface ProblemVersionInfo {
-  version_id: string | null;
-  version: number | null;
-  latest_version_id: string | null;
-  latest_version: number | null;
-  effective_version_policy: EffectiveVersionPolicy;
-  is_latest: boolean;
-}
-
-/** 有效版本策略（与 core 的 `EffectiveVersionPolicy` 对齐）。 */
-export type EffectiveVersionPolicy =
-  { mode: "any" } | { mode: "exact"; version_id: string | null };
-
-/** 题目详情（版本元数据 + 列表字段）。 */
-export interface ProblemDetail extends ProblemVersionInfo {
-  id: string;
-  title: string;
-}
-
 /** 提交详情响应。 */
 export interface SubmissionDetail extends Omit<CreatedSubmission, "status"> {
   /** OI 赛时仅返回回执，状态不用于推断评测判定。 */
@@ -132,7 +112,8 @@ export interface Domain {
 export interface DomainProblem {
   reference: {
     problem_id: string;
-    display_ref: string;
+    display_ref?: string;
+    qualified_ref?: string;
     source_domain_slug: string;
   };
   title: string;

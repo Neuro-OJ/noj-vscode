@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { SelfTestCaseInput } from "../types";
+import { writeLog } from "../ui/messages";
 import { resolvePythonDocument } from "../workspace/editor";
 import {
   type WorkflowHost,
@@ -83,8 +84,11 @@ export async function runSelfTestCommand(host: WorkflowHost): Promise<void> {
             ...(cases ? { cases } : {}),
           },
         );
-        host.output.appendLine(
-          `\n[Self-Test] ${target.reference} · ${created.id}`,
+        writeLog(
+          host.output,
+          "info",
+          "SelfTest",
+          `已发起云端自测 ${target.reference} · ${created.id}`,
         );
         return await pollSelfTest(
           () => api.domainSelfTest(target.domainSlug, created.id),
@@ -108,9 +112,9 @@ export async function runSelfTestCommand(host: WorkflowHost): Promise<void> {
       detail,
       rawFeedback,
     );
-    logFeedbackSummary(host.output, feedback);
+    logFeedbackSummary(host.output, "SelfTest", feedback);
     openReportWebview(feedback, workspaceRoot);
   } catch (error) {
-    await host.handleError("云端自测失败", error);
+    await host.handleError("SelfTest", "云端自测失败", error);
   }
 }

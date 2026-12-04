@@ -5,9 +5,9 @@ import { runSubmitCommand } from "./evaluation/submit";
 import { runLocalMockCommand } from "./localMock/command";
 import { createProblemCommands } from "./problems/commands";
 import { runPreviewStatement } from "./problems/preview";
-import { ProblemsTreeProvider } from "./problems/tree";
+import { ProblemItem, ProblemsTreeProvider } from "./problems/tree";
 import type { Problem } from "./types";
-import { showError } from "./ui/messages";
+import { showError, writeLog } from "./ui/messages";
 import {
   activateWorkspaceFolder,
   createWorkspaceHistory,
@@ -19,7 +19,7 @@ import type { WorkflowHost } from "./workspace/targetCommand";
 export async function activate(
   context: vscode.ExtensionContext,
 ): Promise<void> {
-  const output = vscode.window.createOutputChannel("Neuro OJ");
+  const output = vscode.window.createOutputChannel("Neuro OJ", { log: true });
   const tree = new ProblemsTreeProvider();
   const statusBar = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
@@ -35,6 +35,7 @@ export async function activate(
     onSignedOut: (message) => tree.setMessage(message),
     onStatusChanged: updateStatusBar,
     onConfigurationError: (message) => {
+      writeLog(output, "error", "Auth", message);
       tree.setMessage(message);
       statusBar.text = "$(warning) Neuro OJ 配置错误";
       statusBar.command = "neuroOj.configureServer";
@@ -65,9 +66,9 @@ export async function activate(
     updateSelectedProblem: problems.updateSelectedProblem,
     selectProblem: problems.selectProblem,
     ensureAuthenticated: session.ensureAuthenticated,
-    handleError: async (prefix, error) => {
+    handleError: async (area, prefix, error) => {
       await session.handleAuthenticatedError(error);
-      showError(output, prefix, error);
+      showError(output, area, prefix, error);
     },
     output,
   };
@@ -89,7 +90,8 @@ export async function activate(
     ),
     vscode.commands.registerCommand(
       "neuroOj.selectProblem",
-      (problem?: Problem) => problems.selectProblem(problem),
+      (argument?: Problem | ProblemItem) =>
+        problems.selectProblem(problemFromCommandArgument(argument)),
     ),
     vscode.commands.registerCommand("neuroOj.selectDomain", () =>
       problems.selectDomain(),
@@ -102,11 +104,13 @@ export async function activate(
     ),
     vscode.commands.registerCommand(
       "neuroOj.initWorkspace",
-      (problem?: Problem) => runInitWorkspace(host, problem),
+      (argument?: Problem | ProblemItem) =>
+        runInitWorkspace(host, problemFromCommandArgument(argument)),
     ),
     vscode.commands.registerCommand(
       "neuroOj.previewStatement",
-      (problem?: Problem) => runPreviewStatement(host, problem),
+      (argument?: Problem | ProblemItem) =>
+        runPreviewStatement(host, problemFromCommandArgument(argument)),
     ),
     vscode.commands.registerCommand("neuroOj.runLocalMock", () =>
       runLocalMockCommand(host),
@@ -137,5 +141,8 @@ export async function activate(
   }
 }
 
-/** VS Code 扩展停用钩子。 */
-export function deactivate(): void {}
+function problemFromCommandArgument(
+  argument: Problem | ProblemItem | undefined,
+): Problem | undefined {
+  return argument instanceof ProblemItem ? argument.problemData : argument;
+}

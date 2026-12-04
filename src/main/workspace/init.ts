@@ -144,6 +144,6 @@ export async function runInitWorkspace(
       `已初始化 Neuro OJ 工作区：${target.reference}（V${detail.version}）`,
     );
   } catch (error) {
-    await host.handleError("初始化工作区失败", error);
+    await host.handleError("Workspace", "初始化工作区失败", error);
   }
 }
