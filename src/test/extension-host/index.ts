@@ -133,7 +133,13 @@ export async function run(): Promise<void> {
   const address = server.address();
   assert(address && typeof address !== "string");
   const localAddress = "127.0.0.1:" + address.port;
-  let input = "https\\://" + localAddress;
+  let input: string | undefined;
+  let chooseServer: (
+    items: readonly vscode.QuickPickItem[],
+  ) => vscode.QuickPickItem | undefined = () => undefined;
+  let serverItems: readonly vscode.QuickPickItem[] = [];
+  let serverInputOpens = 0;
+  let serverValidation: unknown;
   const config = vscode.workspace.getConfiguration("neuroOj");
   assert.equal(
     config.inspect<string>("serverUrl")?.defaultValue,
@@ -161,15 +167,47 @@ export async function run(): Promise<void> {
   const statusBars: vscode.StatusBarItem[] = [];
   try {
     // 只替代交互回答，真实命令、编辑器事件、进度、存储和输出通道仍由宿主执行。
-    vscode.window.showInputBox = (async () =>
-      input) as typeof vscode.window.showInputBox;
+    vscode.window.showInputBox = async (options) => {
+      if (options?.title === "添加新服务器") {
+        serverInputOpens++;
+        assert.equal(options.value, undefined);
+        assert(options.validateInput);
+        assert.deepEqual(await options.validateInput("neuro-oj.icu"), {
+          message:
+            "将使用：https://neuro-oj.icu。按 Enter 确认后检查服务器连接。",
+          severity: vscode.InputBoxValidationSeverity.Info,
+        });
+        serverValidation =
+          input === undefined ? undefined : await options.validateInput(input);
+        if (
+          typeof serverValidation === "object" &&
+          serverValidation !== null &&
+          "severity" in serverValidation &&
+          serverValidation.severity === vscode.InputBoxValidationSeverity.Error
+        ) {
+          return undefined;
+        }
+      }
+      return input;
+    };
     Object.assign(vscode.window, {
-      showQuickPick: async (items: readonly vscode.QuickPickItem[]) =>
-        items.find(
+      showQuickPick: async (
+        items: readonly vscode.QuickPickItem[],
+        options?: vscode.QuickPickOptions,
+      ) => {
+        if (options?.title === "配置 Neuro OJ 服务器") {
+          assert.equal(options.placeHolder, "搜索服务器…");
+          assert.equal(options.matchOnDescription, true);
+          assert.equal(items[0].alwaysShow, true);
+          serverItems = items;
+          return chooseServer(items);
+        }
+        return items.find(
           (item) =>
             item.description === chosenDomain ||
             item.label === "使用当前工作区目录",
-        ),
+        );
+      },
     });
     vscode.window.showInformationMessage = (async (
       message: string,
@@ -237,7 +275,34 @@ export async function run(): Promise<void> {
     cases.push("实际激活扩展并检查宿主注册命令");
     const statusBar = statusBars[0];
     assert.equal(statusBar.command, "neuroOj.login");
-    await vscode.commands.executeCommand("neuroOj.configureServer");
+    const configureServer = () =>
+      vscode.commands.executeCommand("neuroOj.configureServer");
+    await configureServer();
+    assert.deepEqual(
+      serverItems.map(({ label }) => label),
+      ["$(add) 添加新服务器", "内置预设", "127.0.0.1:3000", "neuro-oj.icu"],
+    );
+    assert.equal(serverItems[1].kind, vscode.QuickPickItemKind.Separator);
+    assert.equal(serverInputOpens, 0);
+    chooseServer = (items) => items[0];
+    await configureServer();
+    input = "ftp://neuro-oj.icu";
+    await configureServer();
+    assert.deepEqual(serverValidation, {
+      message: "Neuro OJ 网站地址只支持 HTTP 或 HTTPS",
+      severity: vscode.InputBoxValidationSeverity.Error,
+    });
+    assert.equal(serverItems.length, 4);
+    assert.equal(requests.length, 0);
+    assert.equal(
+      vscode.workspace.getConfiguration("neuroOj").get("serverUrl"),
+      "https://" + localAddress,
+    );
+    assert.equal(errors.length, 0);
+    cases.push("服务器列表包含固定添加入口和预设，取消与格式错误均保留配置");
+
+    input = "https\\://" + localAddress;
+    await configureServer();
     assert.equal(errors.length, 0, errors.join("\n"));
     assert(
       requests.includes("GET /api/v1/instance"),
@@ -468,14 +533,28 @@ export async function run(): Promise<void> {
     cases.push("共享撤销后真实题目选择拒绝，保持本地代码且不回退旧入口");
     const serverAddress = "http://" + localAddress;
     input = serverAddress + "/other-instance";
-    await vscode.commands.executeCommand("neuroOj.configureServer");
+    await configureServer();
     assert.equal(statusBar.command, "neuroOj.login");
     assert.match(statusBar.text, /登录 Neuro OJ/);
-    input = serverAddress;
-    await vscode.commands.executeCommand("neuroOj.configureServer");
+    chooseServer = (items) =>
+      items.find((item) => item.label === serverAddress);
+    const beforeHistoryPick = serverInputOpens;
+    await configureServer();
+    assert.equal(serverItems[2].label, serverAddress + "/other-instance");
+    assert.equal(serverInputOpens, beforeHistoryPick);
     assert.equal(statusBar.command, undefined);
     assert.match(statusBar.text, /school-a · main:1001/);
     cases.push("切换服务器不沿用他处的用户资料，切回恢复原选题");
+
+    chooseServer = () => undefined;
+    await configureServer();
+    assert.equal(serverItems[2].label, serverAddress);
+    assert.equal(serverItems[3].label, serverAddress + "/other-instance");
+    assert.equal(
+      serverItems.filter((item) => item.label === serverAddress).length,
+      1,
+    );
+    cases.push("从历史直接切换服务器并更新使用顺序，同一地址只显示一次");
     await vscode.commands.executeCommand("neuroOj.logout");
     assert(notices.includes("已退出 Neuro OJ"));
     assert.equal(statusBar.command, "neuroOj.login");
