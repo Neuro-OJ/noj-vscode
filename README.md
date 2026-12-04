@@ -1,56 +1,62 @@
 # Neuro OJ for VS Code
 
-这是 Neuro OJ 的通用 Visual Studio Code 扩展（`neuro-oj.neuro-oj-vscode`）。它通过
-Neuro OJ 公开 `/api/v1` 接口完成认证、工作区拉题、云端自测、单文件/多文件 ZIP
-提交与可视化评测反馈，并内置本地 Mock LLM Server 支持零 Docker 离线调试。
+在 VS Code 里选题、编写 Python 解答、运行自测和提交评测。扩展支持 Neuro OJ 官网和自部署实例，交付为 `.vsix` 安装包。
 
-## 核心功能
+## 安装
 
-- **账号与多服务器隔离**：支持用户名/邮箱 + 密码（含两步验证）与访问令牌登录，凭据按服务器地址隔离存储在系统 `SecretStorage`。
-- **工作区绑定与拉题（`neuroOj.initWorkspace` / `neuroOj.previewStatement`）**：
-  - 在选定目录创建 `.noj/problem.json` 与 `.nojignore`（默认忽略 `.venv`、`__pycache__`、`.git`、`node_modules`、`.noj`），自动拉取入口模板。
-  - 在安全转义的 Webview 中预览 Markdown 题面、样例与版本限制。
-- **双轨本地 Mock 调试（`neuroOj.runLocalMock`）**：运行前需要信任当前工作区。
-  - 内置轻量 OpenAI-compatible Mock HTTP Server（支持默认回显与 `.noj/mock-llm.json` 预设回复/延迟），记录请求耗时、估算 Token 与消息摘要。
-  - **轨道 A**：检测到本机 `noj-judge` 时组装同构 `JudgeTask` JSON 调用 `noj-judge run-local`。
-  - **轨道 B**：零 Docker 轻量调试——优先运行 `.noj/local_eval.py` 或直接运行当前 Python 脚本，注入 `OPENAI_BASE_URL` / `NOJ_LLM_GATEWAY_URL` 指向本地 Mock Server 并生成 Trace 报告。
-- **单文件 & 多文件 ZIP 提交（`neuroOj.submit`）**：
-  - 内置 ZIP 打包器按 `.nojignore` 过滤，并排除各级目录中的 `.env` 和 `.env.*`。提交前可在 Neuro OJ 输出面板核对文件清单。
-  - 支持单文件 JSON 代码提交与 `artifact` / 多文件项目 `multipart/form-data` ZIP 上传。
-  - 提交详情单独保存为 JSON。可从完成提示打开结果文件，并通过 `neuroOj.submissionReportRetention` 设置保留数量（默认 20 份，保存新结果时清理最旧的文件）。
-- **云端 Self-Test（`neuroOj.selfTest`）与可视化评测报告**：
-  - 调用 `/api/v1/domains/:slug/problems/:reference/self-tests` 发起自测并轮询结果。
-  - 兼容 `/feedback` 结构化反馈接口（旧后端 404 时自动回退到 `SubmissionDetail`），在 Webview 中展示得分与状态、Token/成本/延迟摘要、纯 SVG 能力雷达图、Badcase 左右对比、LLM Trace 瀑布流，以及点击文件行号跳转源码。
+1. 下载 `.vsix` 安装包。[GitHub Releases](https://github.com/Neuro-OJ/noj-vscode/releases)
+2. 在 VS Code 命令面板运行「扩展：从 VSIX 安装」，选中安装包。
+3. 如果在 WSL 或其他远程窗口开发，把扩展安装到该窗口使用的远程扩展宿主。
 
-## 本地打包与安装
+扩展要求 VS Code 1.74 或更新版本。
 
-构建需要 Node.js 22 或更新版本。
+## 从选题到提交
 
-```bash
-npm ci
-npm run package
-```
+1. 打开活动栏的 **Neuro OJ**。默认连接 Neuro OJ 官网。使用其他实例时，运行「Neuro OJ: 配置服务器地址」，输入域名或完整网址。裸域名默认使用 HTTPS，`localhost:3000` 等本机回环地址默认使用 HTTP。[Neuro OJ 官网](https://neuro-oj.icu)
+2. 用账号密码或访问令牌登录。扩展支持两步验证，凭据按服务器隔离并保存在 VS Code 的 SecretStorage 中。
+3. 切换到目标工作空间，从题目列表选择题目。右键可预览题面或初始化本地题目工作区。初始化会创建 `.noj/problem.json`、`.nojignore`，并在有模板且目标文件为空时写入模板。
+4. 在命令面板运行「Neuro OJ: 云端自测 (Self-Test)」或「Neuro OJ: 提交代码或产物 ZIP」。提交会使用已选题目的作答版本。若提示版本已变化，刷新并重新选题后，再确认新版本并提交。
 
-在 VS Code 中执行“扩展：从 VSIX 安装”，选择生成的 `.vsix` 文件；也可直接从 [GitHub Releases](https://github.com/Neuro-OJ/noj-vscode/releases) 下载已打包的 `.vsix` 与 `.sha256` 校验文件。
+## 调试和评测结果
 
-## 开发与测试
+| 用途     | 操作                                                                                                                                                               |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 本地调试 | 在信任的工作区运行「Neuro OJ: 本地 Mock 运行与调试」。可用本机 `noj-judge run-local`，也可用 Python 运行 `.noj/local_eval.py` 或当前脚本，查看 Mock LLM 调用记录。 |
+| 云端自测 | 对支持的代码题运行自测。OI 题可选择默认样例或输入自定义样例。                                                                                                      |
+| 正式提交 | 根据题型提交 Python 代码、ZIP 产物或单个预测数据文件。ZIP 打包遵循 `.nojignore`，并排除 `.env` 和 `.env.*`。确认前可在 Neuro OJ 输出面板核对文件清单。             |
+| 查看结果 | VS Code 显示完成提示和可视化评测报告。点击「打开结果文件」查看保存在扩展全局存储目录里的 JSON。比赛期间隐藏的结果只保存回执。                                      |
 
-- `src/main` 存放生产代码。`extension.ts` 注册命令并连接各功能模块。
-  - `api` 和 `auth` 负责 HTTP、服务端 API 和账号会话。
-  - `problems` 负责选题、题面、版本和模板草稿，`workspace` 负责本地题目绑定、文件和 ZIP 打包。
-  - `evaluation` 负责在线提交、自测和评测报告，`localMock` 负责本地 Mock 服务和执行环境。
-- `src/test` 存放测试代码。单元测试按功能分组，跨模块流程测试在 `integration`，真实扩展宿主测试在 `extension-host`。
+## 常用设置
+
+在 VS Code 设置里搜索 `neuroOj`。
+
+| 设置                                | 用途                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| `neuroOj.serverUrl`                 | 连接的 Neuro OJ 实例，默认 `https://neuro-oj.icu`。                      |
+| `neuroOj.submissionReportRetention` | 本地提交结果保留数量，默认 20 份。保存新结果时会清理超出上限的最旧文件。 |
+| `neuroOj.pythonBinary`              | 本地 Mock 使用的 Python 可执行文件。                                     |
+| `neuroOj.localJudgeBinary`          | 本地评测使用的 `noj-judge` 可执行文件。                                  |
+
+## 本地开发
+
+使用 Node.js 22。安装依赖、检查代码、运行单元测试并生成 VSIX。
 
 ```bash
 npm ci
 npm run check
 npm test
+npm run package
 ```
 
-若本机已安装 VS Code 二进制，可运行独立 Extension Host 验收：
+用以下命令运行真实 VS Code 扩展宿主测试。
 
 ```bash
 npm run test:host
 ```
 
-可通过 `NOJ_VSCODE_BINARY` 指定可执行文件路径。测试会自动创建独立临时 profile 与工作目录，不污染日常配置。
+宿主测试使用独立配置、临时工作区和本机模拟服务。可用 `NOJ_VSCODE_BINARY` 指定 VS Code 可执行文件。Linux 无桌面环境下可通过 `xvfb-run` 启动测试。
+
+- `src/main` 存放扩展代码，按 API、认证、题库、工作区、评测和本地 Mock 划分。
+- `src/test` 存放单元与流程测试，`src/test/extension-host` 是扩展宿主测试入口。
+
+项目采用 AGPL-3.0-only 许可证。[LICENSE](LICENSE)
