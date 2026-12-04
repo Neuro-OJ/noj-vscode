@@ -5,11 +5,8 @@ import type { Domain, Problem, SelectedProblem, User } from "../types";
 import { messageOf, showError, writeLog } from "../ui/messages";
 import { syncWorkspaceProblemVersion } from "../workspace/config";
 import { type createDraftStore, draftKey } from "./drafts";
+import { createProblemSelectionState } from "./selectionState";
 import type { ProblemsTreeProvider } from "./tree";
-
-const SELECTED_PROBLEM_KEY = "neuroOj.selectedProblem";
-
-const DOMAIN_KEY = "neuroOj.domain";
 
 interface ProblemCommandOptions {
   tree: ProblemsTreeProvider;
@@ -37,48 +34,64 @@ export function createProblemCommands(
     updateStatusBar,
   }: ProblemCommandOptions,
 ) {
+  const state = createProblemSelectionState(context.globalState);
+  let refreshRevision = 0;
+
   function getDomain(): Domain | undefined {
-    return context.globalState.get<Domain>(domainKey());
+    return state.getDomain(selectionScope());
   }
 
   function getSelectedProblem(): SelectedProblem | undefined {
-    const domain = getDomain();
-    return domain
-      ? context.globalState.get<SelectedProblem>(selectionKey(domain.slug))
-      : undefined;
+    const scope = selectionScope();
+    const domain = state.getDomain(scope);
+    return domain ? state.getSelectedProblem(scope, domain.slug) : undefined;
   }
 
   async function updateSelectedProblem(
     selected: SelectedProblem,
   ): Promise<void> {
-    const slug = selected.domainSlug ?? getDomain()?.slug;
+    const scope = selectionScope();
+    const slug = selected.domainSlug ?? state.getDomain(scope)?.slug;
     if (!slug) return;
-    await context.globalState.update(selectionKey(slug), selected);
+    await state.setSelectedProblem(scope, slug, selected);
+    if (selectionScope() !== scope || getDomain()?.slug !== slug) return;
     tree.markSelected(selected);
     updateStatusBar();
   }
 
   async function refreshProblems(notify = true): Promise<Problem[]> {
+    const scope = selectionScope();
+    const api = getApi();
+    const revision = ++refreshRevision;
+    const isCurrent = () =>
+      revision === refreshRevision &&
+      getApi() === api &&
+      selectionScope() === scope;
     tree.setLoading();
     try {
-      let domain = context.globalState.get<Domain>(domainKey());
-      const domains = await getApi().domains();
-      domain = domains.find(
-        (item) => item.slug === domain?.slug && item.status !== "suspended",
+      const domains = await api.domains();
+      if (!isCurrent()) return [];
+      const activeSlug = state.getDomain(scope)?.slug;
+      let domain = domains.find(
+        (item) => item.slug === activeSlug && item.status !== "suspended",
       );
       if (!domain) {
         if (domains.length === 1) domain = domains[0];
         else domain = await pickDomain(domains);
+        if (!isCurrent() || state.getDomain(scope)?.slug !== activeSlug)
+          return [];
         if (!domain) {
           tree.setMessage("请选择工作空间");
           return [];
         }
-        await context.globalState.update(domainKey(), domain);
+        await state.setDomain(scope, domain);
       }
-      const problems = await getApi().domainProblems(domain.slug);
-      const selected = context.globalState.get<SelectedProblem>(
-        selectionKey(domain.slug),
-      );
+      if (!isCurrent() || state.getDomain(scope)?.slug !== domain.slug)
+        return [];
+      const problems = await api.domainProblems(domain.slug);
+      if (!isCurrent() || state.getDomain(scope)?.slug !== domain.slug)
+        return [];
+      const selected = state.getSelectedProblem(scope, domain.slug);
       tree.setProblems(problems, selected);
       if (notify) {
         vscode.window.setStatusBarMessage(
@@ -89,7 +102,7 @@ export function createProblemCommands(
       return problems;
     } catch (error) {
       await handleAuthenticatedError(error);
-      tree.setMessage(`加载失败：${messageOf(error)}`);
+      if (isCurrent()) tree.setMessage(`加载失败：${messageOf(error)}`);
       if (notify) showError(output, "Problems", "加载题目失败", error);
       else
         writeLog(
@@ -117,10 +130,13 @@ export function createProblemCommands(
   }
 
   async function selectDomain(): Promise<void> {
+    const scope = selectionScope();
+    const api = getApi();
     try {
-      const domain = await pickDomain(await getApi().domains());
-      if (!domain) return;
-      await context.globalState.update(domainKey(), domain);
+      const domain = await pickDomain(await api.domains());
+      if (!domain || getApi() !== api || selectionScope() !== scope) return;
+      await state.setDomain(scope, domain);
+      if (getApi() !== api || selectionScope() !== scope) return;
       updateStatusBar();
       await refreshProblems();
     } catch (error) {
@@ -131,9 +147,13 @@ export function createProblemCommands(
   async function selectProblem(
     problem?: Problem,
   ): Promise<SelectedProblem | undefined> {
+    const scope = selectionScope();
+    const api = getApi();
+    let domain = state.getDomain(scope);
     let chosen = problem;
     if (!chosen) {
       const problems = await refreshProblems(false);
+      domain = state.getDomain(scope);
       const picked = await vscode.window.showQuickPick(
         problems.map((item) => ({
           label: `${item.display_id} · ${item.title}`,
@@ -144,9 +164,11 @@ export function createProblemCommands(
       );
       chosen = picked?.problem;
     }
-    if (!chosen) return undefined;
-    const domain = context.globalState.get<Domain>(domainKey());
-    if (!domain) return undefined;
+    const isCurrent = () =>
+      getApi() === api &&
+      selectionScope() === scope &&
+      getDomain()?.slug === domain?.slug;
+    if (!chosen || !domain || !isCurrent()) return undefined;
     const reference = chosen.display_id;
     if (!reference) {
       showError(
@@ -163,7 +185,8 @@ export function createProblemCommands(
     let submissionMode: "code" | "artifact" | "prediction" = "code";
     let judgeType: "dual" | "oi" = "dual";
     try {
-      const detail = await getApi().domainProblem(domain.slug, reference);
+      const detail = await api.domainProblem(domain.slug, reference);
+      if (!isCurrent()) return undefined;
       const rawMode =
         detail.submission_mode ?? detail.content.submission_mode ?? "code";
       if (rawMode === "ui") {
@@ -217,7 +240,8 @@ export function createProblemCommands(
       submissionMode,
       judgeType,
     };
-    await context.globalState.update(selectionKey(domain.slug), selected);
+    await state.setSelectedProblem(scope, domain.slug, selected);
+    if (!isCurrent()) return undefined;
     const rootsToSync = new Set<string>();
     const primaryRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (primaryRoot) rootsToSync.add(path.resolve(primaryRoot));
@@ -241,6 +265,7 @@ export function createProblemCommands(
         );
       });
     }
+    if (!isCurrent()) return undefined;
     tree.markSelected(selected);
     updateStatusBar();
     vscode.window.setStatusBarMessage(
@@ -287,7 +312,7 @@ export function createProblemCommands(
       if (
         getServerUrl() !== server ||
         getUser()?.id !== actor ||
-        context.globalState.get<Domain>(domainKey())?.slug !== domain.slug
+        getDomain()?.slug !== domain.slug
       ) {
         return;
       }
@@ -374,12 +399,8 @@ export function createProblemCommands(
     }
   }
 
-  function domainKey(): string {
-    return `${DOMAIN_KEY}:${getServerUrl()}:${getUser()?.id ?? ""}`;
-  }
-
-  function selectionKey(slug: string): string {
-    return `${SELECTED_PROBLEM_KEY}:${getServerUrl()}:${getUser()?.id ?? ""}:${slug}`;
+  function selectionScope(): string {
+    return `${getServerUrl()}:${getUser()?.id ?? ""}`;
   }
 
   return {
