@@ -3,9 +3,16 @@ import { escapeHtml } from "../ui/html";
 import type {
   EvaluationBadcase,
   EvaluationDimensionScore,
-  EvaluationFeedback,
   LlmTraceEntry,
+  SourceLocation,
 } from "../types";
+import { extractSourceLocations } from "./feedbackAdapter";
+import {
+  isPassedCase,
+  type ReportCase,
+  type ReportFeedback,
+  type ReportSubtask,
+} from "./reportData";
 
 /** 生成纯 SVG 能力维度雷达图（少于 3 维时退化为进度条视图）。 */
 export function renderRadarSvg(
@@ -80,13 +87,15 @@ export function renderRadarSvg(
   </svg>`;
 }
 
+function renderLocation({ file, line }: SourceLocation): string {
+  return `<button class="loc-link" data-file="${escapeHtml(file)}" data-line="${line}">${escapeHtml(file)}:${line}</button>`;
+}
+
 function renderBadcases(badcases: readonly EvaluationBadcase[]): string {
   if (badcases.length === 0) return "";
   const items = badcases
     .map((bc) => {
-      const locBtn = bc.location
-        ? `<button class="loc-link" data-file="${escapeHtml(bc.location.file)}" data-line="${bc.location.line}">${escapeHtml(bc.location.file)}:${bc.location.line}</button>`
-        : "";
+      const locBtn = bc.location ? renderLocation(bc.location) : "";
       const msg = bc.message
         ? `<div class="bc-msg">${escapeHtml(bc.message)}</div>`
         : "";
@@ -114,6 +123,103 @@ function renderBadcases(badcases: readonly EvaluationBadcase[]): string {
     })
     .join("\n");
   return `<section class="panel"><h2>失败用例对比 (Badcases)</h2>${items}</section>`;
+}
+
+function renderCaseRows(
+  cases: readonly ReportCase[],
+  showScores: boolean,
+  averageScore?: string,
+): string {
+  const rowClass = showScores ? "case-row" : "case-row no-score";
+  return cases
+    .map((row) => {
+      const score =
+        row.score === undefined
+          ? (averageScore ?? '<span class="muted">未提供</span>')
+          : formatCaseScore(row);
+      const cells = `<span class="case-id">${escapeHtml(row.caseId)}</span>
+      <span>${row.status ? `<span class="pill ${isPassedCase(row.status, row.score, row.maxScore) ? "ok" : "err"}">${escapeHtml(row.status)}</span>` : "—"}</span>
+      ${showScores ? `<span class="num case-score">${score}</span>` : ""}`;
+      const resources = [
+        row.timeMs == null ? "" : `耗时 ${row.timeMs} ms`,
+        row.memoryKb == null ? "" : `内存 ${row.memoryKb} KiB`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const outputs = [
+        ["输入", row.input],
+        ["期望输出", row.expected],
+        ["实际输出", row.actual],
+      ]
+        .map(([label, output]) =>
+          output === undefined
+            ? ""
+            : `<div class="diff-col"><div class="diff-label">${label}</div><pre>${escapeHtml(output)}</pre></div>`,
+        )
+        .join("");
+      const location = row.location ? renderLocation(row.location) : "";
+      if (!row.message && !resources && !outputs && !location) {
+        return `<div class="${rowClass}">${cells}</div>`;
+      }
+      return `<details class="test-case"><summary class="${rowClass}">${cells}</summary><div class="case-detail">
+      ${row.message ? `<p class="case-message">${escapeHtml(row.message)}</p>` : ""}
+      ${resources ? `<p class="num muted">${resources}</p>` : ""}
+      ${location}
+      ${outputs ? `<div class="diff-grid">${outputs}</div>` : ""}
+    </div></details>`;
+    })
+    .join("");
+}
+
+function formatCaseScore(data: { score?: number; maxScore?: number }): string {
+  if (data.score === undefined) return "—";
+  return data.maxScore === undefined
+    ? String(data.score)
+    : `${data.score} / ${data.maxScore}`;
+}
+
+function renderTestCases(
+  subtasks: readonly ReportSubtask[],
+  cases: readonly ReportCase[],
+  totalScore?: number,
+): string {
+  if (subtasks.length === 0 && cases.length === 0) return "";
+  const allRows = [...cases, ...subtasks.flatMap((subtask) => subtask.cases)];
+  const hasReportedScores = allRows.some((row) => row.score !== undefined);
+  const averageScore =
+    !hasReportedScores && totalScore !== undefined && allRows.length > 0
+      ? (totalScore / allRows.length).toFixed(2)
+      : undefined;
+  const showScores = hasReportedScores || averageScore !== undefined;
+  const note =
+    averageScore !== undefined
+      ? '<p class="case-note muted">均分按总得分除以已显示的测试点数计算。</p>'
+      : allRows.length > 0 && !showScores
+        ? '<p class="case-note muted">服务器未返回逐点得分。</p>'
+        : "";
+  const heading = `<div class="case-row case-heading${showScores ? "" : " no-score"}"><span>测试点</span><span>判定</span>${showScores ? `<span class="case-score">${averageScore === undefined ? "得分" : "均分"}</span>` : ""}</div>`;
+  const groups = subtasks
+    .map(
+      (subtask) => `<section class="subtask">
+    <div class="case-row subtask-summary"><h3>子任务 ${escapeHtml(subtask.id)}</h3><span>${escapeHtml(subtask.status ?? "")}</span><span class="num case-score">${formatCaseScore(subtask)}</span></div>
+    ${subtask.cases.length ? heading + renderCaseRows(subtask.cases, showScores, averageScore) : ""}
+  </section>`,
+    )
+    .join("");
+  return `<section class="panel"><h2>测试点明细</h2>${note}${groups}${cases.length ? heading + renderCaseRows(cases, showScores, averageScore) : ""}</section>`;
+}
+
+function renderMetrics(
+  metrics: readonly [string, string | undefined][],
+): string {
+  const cards = metrics
+    .map(([label, value]) =>
+      value === undefined
+        ? ""
+        : `<div class="metric-card"><div class="metric-label">${escapeHtml(label)}</div><div class="metric-value num">${escapeHtml(value)}</div></div>`,
+    )
+    .join("");
+  return cards ? `<section class="metrics">${cards}</section>` : "";
 }
 
 function renderTraces(traces: readonly LlmTraceEntry[]): string {
@@ -154,7 +260,7 @@ function renderTraces(traces: readonly LlmTraceEntry[]): string {
 
 /** 生成评测报告 Webview HTML。 */
 export function renderReportHtml(
-  feedback: EvaluationFeedback,
+  feedback: ReportFeedback,
   nonce = crypto.randomBytes(16).toString("hex"),
 ): string {
   const sourceBadge =
@@ -163,73 +269,106 @@ export function renderReportHtml(
       : feedback.source === "self_test"
         ? "云端 Self-Test"
         : "正式提交";
-  const scoreText =
-    feedback.hidden || feedback.score === null
-      ? "-"
-      : `${feedback.score.toFixed(2)} / ${feedback.maxScore}`;
+  const submission = feedback.submission;
+  const hidden = feedback.hidden || submission?.visibility === "hidden";
+  const result =
+    !hidden && submission?.visibility === "cases" ? submission : undefined;
+  const summaryOnly = submission?.visibility === "summary";
+  const showDetails = !hidden && !summaryOnly && !result?.compileFailed;
+  const verdict =
+    submission && submission.visibility !== "hidden"
+      ? submission.verdict
+      : feedback.status;
+  const grade: { score?: number; maxScore?: number } = submission
+    ? submission.visibility === "hidden"
+      ? {}
+      : submission
+    : { score: feedback.score ?? undefined, maxScore: feedback.maxScore };
+  const labels = new Map([
+    ["finished", "评测完成"],
+    ["error", "评测失败"],
+    ["pending", "等待评测"],
+    ["judging", "评测中"],
+    ["CE", "CE · 编译失败"],
+  ]);
   const isPass =
-    /^(AC|PASS|PASSED|finished|ok)$/i.test(feedback.status) &&
-    (feedback.score === null || feedback.score >= feedback.maxScore);
-  const statusClass = feedback.hidden
-    ? "muted"
-    : isPass
-      ? "ok"
-      : /error|fail|WA|RE|TLE|MLE/i.test(feedback.status)
-        ? "err"
-        : "warn";
+    isPassedCase(verdict, grade.score, grade.maxScore) ||
+    (!submission &&
+      /^finished$/i.test(verdict) &&
+      feedback.score === feedback.maxScore);
+  const statusClass = isPass
+    ? "ok"
+    : /error|fail|^(WA|RE|TLE|MLE|OLE|CE|SE|FE)$/i.test(verdict)
+      ? "err"
+      : "warn";
 
-  const metrics: Array<{ label: string; value: string }> = [
-    { label: "得分", value: scoreText },
-    {
-      label: "耗时",
-      value: feedback.timeMs != null ? `${feedback.timeMs} ms` : "-",
-    },
-    {
-      label: "内存",
-      value: feedback.memoryKb != null ? `${feedback.memoryKb} KiB` : "-",
-    },
-    {
-      label: "Token 用量",
-      value: feedback.metering
-        ? `${feedback.metering.totalTokens} (${feedback.metering.promptTokens}/${feedback.metering.completionTokens})`
-        : "-",
-    },
-    {
-      label: "估算成本",
-      value:
-        feedback.metering?.costUsd != null
-          ? `$${feedback.metering.costUsd.toFixed(4)}`
-          : "-",
-    },
-    {
-      label: "LLM 调用",
-      value: feedback.metering ? `${feedback.metering.callCount} 次` : "-",
-    },
+  const metrics: Array<[string, string | undefined]> = [
+    [
+      "得分",
+      grade.score === undefined
+        ? undefined
+        : grade.maxScore === undefined
+          ? `${grade.score.toFixed(2)} 分`
+          : `${grade.score.toFixed(2)} / ${grade.maxScore}`,
+    ],
+    [
+      "测试点通过",
+      result?.passed == null ? undefined : `${result.passed} / ${result.total}`,
+    ],
+    ["耗时", feedback.timeMs == null ? undefined : `${feedback.timeMs} ms`],
+    [
+      "内存",
+      feedback.memoryKb == null ? undefined : `${feedback.memoryKb} KiB`,
+    ],
   ];
+  const metering = showDetails ? feedback.metering : undefined;
+  const usage: Array<[string, string | undefined]> = [];
+  if (metering) {
+    usage.push(
+      [
+        "Token 用量",
+        `${metering.totalTokens} (${metering.promptTokens}/${metering.completionTokens})`,
+      ],
+      [
+        "估算成本",
+        metering.costUsd == null
+          ? undefined
+          : `$${metering.costUsd.toFixed(4)}`,
+      ],
+      ["LLM 调用", `${metering.callCount} 次`],
+    );
+  }
 
-  const metricsHtml = metrics
-    .map(
-      (m) =>
-        `<div class="metric-card"><div class="metric-label">${escapeHtml(m.label)}</div><div class="metric-value num">${escapeHtml(m.value)}</div></div>`,
-    )
-    .join("");
+  const radarHtml =
+    showDetails && feedback.dimensions.length
+      ? `<section class="panel"><h2>分项能力雷达</h2><div class="radar-wrap">${renderRadarSvg(feedback.dimensions)}</div></section>`
+      : "";
 
-  const radarHtml = feedback.dimensions.length
-    ? `<section class="panel"><h2>分项能力雷达</h2><div class="radar-wrap">${renderRadarSvg(feedback.dimensions)}</div></section>`
-    : "";
+  const locations = submission
+    ? extractSourceLocations(feedback.output ?? "")
+    : feedback.locations;
+  const locationsHtml =
+    showDetails && locations.length
+      ? `<section class="panel"><h2>源码定位跳转</h2><div class="loc-list">${locations
+          .map(renderLocation)
+          .join(" ")}</div></section>`
+      : "";
 
-  const locationsHtml = feedback.locations.length
-    ? `<section class="panel"><h2>源码定位跳转</h2><div class="loc-list">${feedback.locations
-        .map(
-          (loc) =>
-            `<button class="loc-link" data-file="${escapeHtml(loc.file)}" data-line="${loc.line}">${escapeHtml(loc.file)}:${loc.line}</button>`,
-        )
-        .join(" ")}</div></section>`
-    : "";
-
-  const outputHtml = feedback.output
-    ? `<section class="panel"><h2>评测输出</h2><pre>${escapeHtml(feedback.output)}</pre>${feedback.outputTruncated ? '<p class="muted">[输出已截断]</p>' : ""}</section>`
-    : "";
+  const outputHtml =
+    showDetails && feedback.source !== "submission" && feedback.output
+      ? `<section class="panel"><h2>评测输出</h2><pre>${escapeHtml(feedback.output)}</pre>${feedback.outputTruncated ? '<p class="muted">[输出已截断]</p>' : ""}</section>`
+      : "";
+  const resultHtml = result?.compileFailed
+    ? `<section class="panel"><h2>编译诊断</h2>${result.compileError ? `<pre>${escapeHtml(result.compileError)}</pre>` : '<p class="muted">服务器未提供编译诊断。</p>'}</section>`
+    : showDetails
+      ? result
+        ? renderTestCases(
+            result.subtasks,
+            result.cases,
+            result.total === undefined ? undefined : result.score,
+          )
+        : renderBadcases(feedback.badcases)
+      : "";
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -265,7 +404,7 @@ export function renderReportHtml(
   .pill.ok { color: var(--ok); border-color: var(--ok); }
   .pill.warn { color: var(--warn); border-color: var(--warn); }
   .pill.err { color: var(--err); border-color: var(--err); }
-  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; margin-bottom: 16px; }
   .metric-card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; }
   .metric-label { font-size: 12px; color: var(--muted); }
   .metric-value { font-size: 16px; font-weight: 600; margin-top: 4px; }
@@ -277,9 +416,26 @@ export function renderReportHtml(
   .badcase-card, .trace-row { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
   .badcase-card:first-of-type, .trace-row:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
   .badcase-head, .trace-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-  .diff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .case-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .75fr); align-items: center; gap: 8px; padding: 8px 6px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+  .case-row.no-score { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .case-note { margin: 0 0 8px; font-size: 12px; }
+  .case-heading { font-size: 12px; color: var(--text-secondary); }
+  .case-id { padding-inline-start: 1em; }
+  .case-score { text-align: right; }
+  .subtask + .subtask { margin-top: 16px; }
+  .subtask-summary { background: var(--sunken); }
+  .subtask-summary h3 { margin: 0; font-size: 13px; }
+  summary.case-row { cursor: pointer; }
+  summary.case-row .case-id { position: relative; }
+  summary.case-row .case-id::before { content: '▸'; position: absolute; left: 0; }
+  .test-case[open] summary.case-row .case-id::before { content: '▾'; }
+  .case-detail { display: grid; gap: 8px; min-width: 0; padding: 8px 12px 12px; border-bottom: 1px solid var(--border); }
+  .case-detail p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .case-detail .loc-link { justify-self: start; }
+  .diff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; min-width: 0; }
+  .diff-col { min-width: 0; }
   .diff-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
-  pre { margin: 0; padding: 8px 10px; background: var(--sunken); border: 1px solid var(--border); border-radius: 4px; overflow-x: auto; font-size: 12px; }
+  pre { margin: 0; padding: 8px 10px; background: var(--sunken); border: 1px solid var(--border); border-radius: 4px; overflow: auto; max-height: 22rem; font-size: 12px; }
   .waterfall-track { position: relative; height: 10px; background: var(--sunken); border: 1px solid var(--border); border-radius: 4px; margin: 6px 0; }
   .waterfall-bar { position: absolute; top: 0; bottom: 0; background: var(--primary); border-radius: 4px; }
   .loc-link { background: transparent; color: var(--primary); border: 1px solid var(--primary); border-radius: 4px; padding: 2px 8px; cursor: pointer; font-family: ui-monospace, monospace; font-size: 12px; }
@@ -290,18 +446,19 @@ export function renderReportHtml(
   <header class="panel hero">
     <div>
       <h1>${escapeHtml(feedback.title)}</h1>
-      ${feedback.summary ? `<p class="muted" style="margin:6px 0 0">${escapeHtml(feedback.summary)}</p>` : ""}
+      ${hidden ? "<p>结果暂未公开</p>" : showDetails && feedback.summary ? `<p class="muted" style="margin:6px 0 0">${escapeHtml(feedback.summary)}</p>` : ""}
     </div>
     <div style="display:flex;gap:8px;align-items:center">
       <span class="pill">${escapeHtml(sourceBadge)}</span>
-      <span class="pill ${statusClass}">${escapeHtml(feedback.status)}</span>
+      ${hidden ? "" : `<span class="pill ${statusClass}">${escapeHtml(labels.get(verdict) ?? verdict)}</span>`}
     </div>
   </header>
-  <section class="metrics">${metricsHtml}</section>
+  ${hidden ? "" : renderMetrics(submission ? metrics : [...metrics, ...usage])}
+  ${resultHtml}
+  ${submission ? renderMetrics(usage) : ""}
   ${radarHtml}
   ${locationsHtml}
-  ${renderBadcases(feedback.badcases)}
-  ${renderTraces(feedback.traces)}
+  ${showDetails ? renderTraces(feedback.traces) : ""}
   ${outputHtml}
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
