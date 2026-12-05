@@ -3,6 +3,7 @@ import { ApiError, NeuroOjApi, type SessionCredential } from "../api/client";
 import { getLoopbackHttpAlternative, normalizeServerUrl } from "../api/http";
 import type { User } from "../types";
 import { messageOf, showError, writeLog } from "../ui/messages";
+import { createServerHistory } from "./serverHistory";
 import { pickServerUrl } from "./serverPicker";
 
 const COOKIE_SECRET_PREFIX = "cookie ";
@@ -32,7 +33,9 @@ export function createSession(
   let api: NeuroOjApi | undefined;
   let currentServerUrl = "";
   let activeUser: User | undefined;
-  let serverHistory = context.globalState.get<string[]>(SERVER_HISTORY_KEY, []);
+  const serverHistory = createServerHistory(
+    vscode.Uri.joinPath(context.globalStorageUri, "server-history").fsPath,
+  );
 
   async function initializeApi(): Promise<void> {
     try {
@@ -102,7 +105,22 @@ export function createSession(
 
   async function configureServer(): Promise<void> {
     try {
-      let serverUrl = await pickServerUrl(serverHistory);
+      const legacyHistory = context.globalState.get<string[]>(
+        SERVER_HISTORY_KEY,
+        [],
+      );
+      const history = await serverHistory
+        .read(legacyHistory)
+        .catch((error: unknown) => {
+          writeLog(
+            output,
+            "warn",
+            "Auth",
+            `读取服务器历史失败：${messageOf(error)}`,
+          );
+          return legacyHistory;
+        });
+      let serverUrl = await pickServerUrl(history);
       if (!serverUrl) return;
 
       const config = vscode.workspace.getConfiguration("neuroOj");
@@ -143,12 +161,8 @@ export function createSession(
         serverUrl,
         vscode.ConfigurationTarget.Global,
       );
-      serverHistory = [
-        serverUrl,
-        ...serverHistory.filter((address) => address !== serverUrl),
-      ];
       try {
-        await context.globalState.update(SERVER_HISTORY_KEY, serverHistory);
+        await serverHistory.save(serverUrl);
       } catch (error) {
         writeLog(
           output,
