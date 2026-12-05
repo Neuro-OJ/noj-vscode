@@ -15,7 +15,10 @@ interface Score {
   maxScore?: number;
 }
 
-export interface ReportCase extends Omit<EvaluationBadcase, "status">, Score {
+export interface ReportCase
+  extends Omit<EvaluationBadcase, "caseId" | "status">, Score {
+  caseId?: string;
+  label: string;
   status?: string;
   timeMs?: number;
   memoryKb?: number;
@@ -38,6 +41,7 @@ type SubmissionReportDetails =
       compileError?: string;
       subtasks: ReportSubtask[];
       cases: ReportCase[];
+      unmatchedBadcases?: ReportCase[];
       passed?: number;
       total?: number;
     } & Score);
@@ -91,8 +95,11 @@ function readCases(
       row.hidden !== true &&
       row.visibility !== "hidden" &&
       (visibility !== "explicit" || row.visibility === "visible");
+    const caseId =
+      readId(row.case_id) || readId(row.caseId) || readId(row.id) || undefined;
     const testCase: ReportCase = {
-      caseId: readId(row.case_id ?? row.caseId ?? row.id) ?? `#${index + 1}`,
+      caseId,
+      label: caseId ?? `#${index + 1}`,
       status,
       ...readScore(row),
       timeMs: asNumber(row.time_ms),
@@ -134,10 +141,17 @@ function supplementCases(
   extraRows: readonly ReportCase[],
 ): void {
   const byId = new Map(
-    extraRows.filter((row) => row.showDetails).map((row) => [row.caseId, row]),
+    extraRows.flatMap((row) =>
+      row.showDetails && row.caseId !== undefined
+        ? [[row.caseId, row] as const]
+        : [],
+    ),
   );
   for (const row of rows) {
-    const extra = row.showDetails ? byId.get(row.caseId) : undefined;
+    const extra =
+      row.showDetails && row.caseId !== undefined
+        ? byId.get(row.caseId)
+        : undefined;
     if (!extra) continue;
     row.score ??= extra.score;
     row.maxScore ??= extra.maxScore;
@@ -250,15 +264,35 @@ export function buildSubmissionReportView(
   const groupedCases = subtasks.flatMap((subtask) => subtask.cases);
   const groupedIds = new Set(groupedCases.map((row) => row.caseId));
   const ungroupedCases = availableCases.filter(
-    (row) => !groupedIds.has(row.caseId),
+    (row) => row.caseId === undefined || !groupedIds.has(row.caseId),
   );
   const allCases = [...groupedCases, ...ungroupedCases];
   const badcases = readCases(rawFeedback?.badcases ?? details?.badcases);
   supplementCases(groupedCases, availableCases);
   supplementCases(allCases, feedbackCases);
   supplementCases(allCases, badcases);
+  const reportedIds = new Set(allCases.map((row) => row.caseId));
+  const hasCaseRows = allCases.length > 0;
+  const hasAnonymousRows = reportedIds.has(undefined);
+  const unmatchedBadcases: ReportCase[] = [];
+  for (const row of badcases) {
+    if (!row.showDetails) continue;
+    if (row.caseId !== undefined) {
+      if (reportedIds.has(row.caseId)) continue;
+      reportedIds.add(row.caseId);
+    }
+    if (hasCaseRows && (row.caseId === undefined || hasAnonymousRows)) {
+      // 缺少稳定 ID 时，可展示诊断，但无法确认它是否与已有测试点重复。
+      unmatchedBadcases.push(row);
+    } else {
+      ungroupedCases.push(row);
+      allCases.push(row);
+    }
+  }
+  const total =
+    hasCaseRows && unmatchedBadcases.length === 0 ? allCases.length : undefined;
   const hasPassCounts =
-    allCases.length > 0 && allCases.every((row) => row.status !== undefined);
+    total !== undefined && allCases.every((row) => row.status !== undefined);
   const passed = hasPassCounts
     ? allCases.filter(
         (row) =>
@@ -274,9 +308,10 @@ export function buildSubmissionReportView(
       ...grade,
       compileFailed,
       subtasks,
-      cases: allCases.length > 0 ? ungroupedCases : badcases,
+      cases: ungroupedCases,
+      unmatchedBadcases,
       passed,
-      total: allCases.length || undefined,
+      total,
     },
   };
 }

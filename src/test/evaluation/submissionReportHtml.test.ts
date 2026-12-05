@@ -178,6 +178,34 @@ test("仅返回失败样例时仍可展开，缺失的总分和通过数不补�
   assert.doesNotMatch(render(submission()), /测试点明细|class="metric-card"/);
 });
 
+test("保留部分测试点列表未包含的失败项并计入通过数", () => {
+  const html = render(submission({ score: 1000 }), {
+    cases: [{ case_id: "pass", status: "AC" }],
+    badcases: [{ case_id: "fail", status: "WA", reasoning: "缺失的失败详情" }],
+  });
+  assert.match(html, /测试点通过<\/div><div[^>]*>1 \/ 2/);
+  assert.match(html, />pass<\/span>/);
+  assert.match(html, />fail<\/span>[\s\S]*?缺失的失败详情/);
+});
+
+test("无稳定 ID 的失败详情单独展示，生成的编号不会用于归并", () => {
+  const html = render(
+    submission({
+      score: 1000,
+      details: { cases: [{ status: "AC" }, { status: "WA" }] },
+    }),
+    { badcases: [{ status: "WA", actual_output: "单独展示的失败输出" }] },
+  );
+  const parts = html.split("<h3>未关联的失败记录</h3>");
+  assert.equal(parts.length, 2);
+  assert.match(
+    parts[0],
+    />#1<\/span>[\s\S]*?>AC<\/span>[\s\S]*?>#2<\/span>[\s\S]*?>WA<\/span>/,
+  );
+  assert.doesNotMatch(parts[0], /单独展示的失败输出|测试点通过|>均分</);
+  assert.match(parts[1], /单独展示的失败输出/);
+});
+
 test("ACM 比赛的 CE 摘要只显示后端公开并经过转义的编译诊断", () => {
   const cases = [{ case_id: "PRIVATE_CASE", status: "IGN" }];
   const detail = {

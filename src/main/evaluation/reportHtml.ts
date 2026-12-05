@@ -137,7 +137,7 @@ function renderCaseRows(
         row.score === undefined
           ? (averageScore ?? '<span class="muted">未提供</span>')
           : formatCaseScore(row);
-      const cells = `<span class="case-id">${escapeHtml(row.caseId)}</span>
+      const cells = `<span class="case-id">${escapeHtml(row.label)}</span>
       <span>${row.status ? `<span class="pill ${isPassedCase(row.status, row.score, row.maxScore) ? "ok" : "err"}">${escapeHtml(row.status)}</span>` : "—"}</span>
       ${showScores ? `<span class="num case-score">${score}</span>` : ""}`;
       const resources = [
@@ -182,9 +182,14 @@ function renderTestCases(
   subtasks: readonly ReportSubtask[],
   cases: readonly ReportCase[],
   totalScore?: number,
+  unmatchedBadcases: readonly ReportCase[] = [],
 ): string {
   if (subtasks.length === 0 && cases.length === 0) return "";
-  const allRows = [...cases, ...subtasks.flatMap((subtask) => subtask.cases)];
+  const allRows = [
+    ...cases,
+    ...subtasks.flatMap((subtask) => subtask.cases),
+    ...unmatchedBadcases,
+  ];
   const hasReportedScores = allRows.some((row) => row.score !== undefined);
   const averageScore =
     !hasReportedScores && totalScore !== undefined && allRows.length > 0
@@ -206,7 +211,11 @@ function renderTestCases(
   </section>`,
     )
     .join("");
-  return `<section class="panel"><h2>测试点明细</h2>${note}${groups}${cases.length ? heading + renderCaseRows(cases, showScores, averageScore) : ""}</section>`;
+  const unmatched =
+    unmatchedBadcases.length > 0
+      ? `<section class="subtask"><h3>未关联的失败记录</h3>${heading}${renderCaseRows(unmatchedBadcases, showScores)}</section>`
+      : "";
+  return `<section class="panel"><h2>测试点明细</h2>${note}${groups}${cases.length ? heading + renderCaseRows(cases, showScores, averageScore) : ""}${unmatched}</section>`;
 }
 
 function renderMetrics(
@@ -370,6 +379,7 @@ export function renderReportHtml(
               result.subtasks,
               result.cases,
               result.total === undefined ? undefined : result.score,
+              result.unmatchedBadcases,
             )
           : renderBadcases(feedback.badcases)
         : "";
