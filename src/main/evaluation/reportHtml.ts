@@ -358,17 +358,21 @@ export function renderReportHtml(
     showDetails && feedback.source !== "submission" && feedback.output
       ? `<section class="panel"><h2>评测输出</h2><pre>${escapeHtml(feedback.output)}</pre>${feedback.outputTruncated ? '<p class="muted">[输出已截断]</p>' : ""}</section>`
       : "";
-  const resultHtml = result?.compileFailed
-    ? `<section class="panel"><h2>编译诊断</h2>${result.compileError ? `<pre>${escapeHtml(result.compileError)}</pre>` : '<p class="muted">服务器未提供编译诊断。</p>'}</section>`
-    : showDetails
-      ? result
-        ? renderTestCases(
-            result.subtasks,
-            result.cases,
-            result.total === undefined ? undefined : result.score,
-          )
-        : renderBadcases(feedback.badcases)
-      : "";
+  const summaryDiagnostic =
+    !hidden && summaryOnly ? submission.compileError : undefined;
+  const compileError = summaryDiagnostic ?? result?.compileError;
+  const resultHtml =
+    result?.compileFailed || summaryDiagnostic
+      ? `<section class="panel"><h2>编译诊断</h2>${compileError ? `<pre>${escapeHtml(compileError)}</pre>` : '<p class="muted">服务器未提供编译诊断。</p>'}</section>`
+      : showDetails
+        ? result
+          ? renderTestCases(
+              result.subtasks,
+              result.cases,
+              result.total === undefined ? undefined : result.score,
+            )
+          : renderBadcases(feedback.badcases)
+        : "";
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">

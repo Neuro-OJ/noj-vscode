@@ -30,7 +30,7 @@ export interface ReportSubtask extends Score {
 
 type SubmissionReportDetails =
   | { visibility: "hidden" }
-  | ({ visibility: "summary"; verdict: string } & Score)
+  | ({ visibility: "summary"; verdict: string; compileError?: string } & Score)
   | ({
       visibility: "cases";
       verdict: string;
@@ -189,7 +189,14 @@ export function buildSubmissionReportView(
   ) {
     return {
       ...feedback,
-      submission: { visibility: "summary", verdict, ...grade },
+      submission: {
+        visibility: "summary",
+        verdict,
+        ...grade,
+        // ACM 摘要只公开提交详情中的这条编译诊断。
+        compileError:
+          verdict === "CE" ? asString(oi?.compile_error) : undefined,
+      },
     };
   }
 

@@ -178,6 +178,54 @@ test("仅返回失败样例时仍可展开，缺失的总分和通过数不补�
   assert.doesNotMatch(render(submission()), /测试点明细|class="metric-card"/);
 });
 
+test("ACM 比赛的 CE 摘要只显示后端公开并经过转义的编译诊断", () => {
+  const cases = [{ case_id: "PRIVATE_CASE", status: "IGN" }];
+  const detail = {
+    ...submission({
+      verdict: "CE",
+      output: "PRIVATE_OUTPUT",
+      details: {
+        compile_error: "PRIVATE_DETAIL_DIAGNOSTIC",
+        oi: { compile_error: "语法错误：<token> & value", cases },
+        cases,
+      },
+    }),
+    result_visibility: "summary" as const,
+  };
+  const rawFeedback = {
+    output: "PRIVATE_FEEDBACK_OUTPUT",
+    compile_error: "PRIVATE_FEEDBACK_DIAGNOSTIC",
+  };
+  const html = render(detail, rawFeedback);
+  assert.match(html, /CE · 编译失败/);
+  assert.match(
+    html,
+    /编译诊断<\/h2><pre>语法错误：&lt;token&gt; &amp; value<\/pre>/,
+  );
+  assert.doesNotMatch(html, /<token>|PRIVATE_|测试点明细|评测输出/);
+
+  assert(detail.result);
+  const withoutDiagnostic = render(
+    {
+      ...detail,
+      result: {
+        ...detail.result,
+        details: { compile_error: "PRIVATE_DETAIL_DIAGNOSTIC" },
+      },
+    },
+    rawFeedback,
+  );
+  assert.match(withoutDiagnostic, /CE · 编译失败/);
+  assert.doesNotMatch(withoutDiagnostic, /编译诊断|PRIVATE_/);
+
+  const hidden = render(
+    { ...detail, result_visibility: "hidden" },
+    rawFeedback,
+  );
+  assert.match(hidden, /结果暂未公开/);
+  assert.doesNotMatch(hidden, /编译诊断|语法错误|PRIVATE_|CE · 编译失败/);
+});
+
 test("比赛摘要及未公开的报告都不渲染随响应返回的测试点或输出", () => {
   const detail = submission({
     verdict: "WA",
