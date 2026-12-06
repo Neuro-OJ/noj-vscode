@@ -21,6 +21,7 @@ import {
 import { packWorkspaceZip } from "../workspace/zipBuilder";
 import { buildSubmissionFeedback } from "./feedbackAdapter";
 import { pollSubmission } from "./polling";
+import { buildSubmissionReportView } from "./reportData";
 import { openReportWebview } from "./reportWebview";
 import {
   isSupportedPredictionFile,
@@ -396,20 +397,18 @@ async function showSubmissionResult(
         `无法打开提交结果文件：${messageOf(error)}`,
       );
     });
-  if (!feedback.hidden) {
-    try {
-      openReportWebview(
-        feedback,
-        target.workspaceRoot ?? host.getWorkspaceRoot(),
-      );
-    } catch (error) {
-      writeLog(
-        host.output,
-        "warn",
-        "Submit",
-        `打开可视化报告失败：${messageOf(error)}`,
-      );
-    }
+  try {
+    openReportWebview(
+      buildSubmissionReportView(feedback, detail, rawFeedback),
+      target.workspaceRoot ?? host.getWorkspaceRoot(),
+    );
+  } catch (error) {
+    writeLog(
+      host.output,
+      "warn",
+      "Submit",
+      `打开可视化报告失败：${messageOf(error)}`,
+    );
   }
 }
 

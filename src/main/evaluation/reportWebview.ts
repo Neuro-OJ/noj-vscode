@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import type * as vscode from "vscode";
 import { renderReportHtml } from "./reportHtml";
-import type { EvaluationFeedback } from "../types";
+import type { ReportFeedback } from "./reportData";
 
 function loadVscode(): typeof vscode {
   return require("vscode") as typeof vscode;
@@ -21,7 +21,7 @@ export interface ReportWebviewControllerDeps<
 > {
   createPanel(title: string): TPanel;
   revealPanel(panel: TPanel): void;
-  renderHtml?(feedback: EvaluationFeedback): string;
+  renderHtml?(feedback: ReportFeedback): string;
   onOpenLocation(
     workspaceRoot: string | undefined,
     file: string,
@@ -32,7 +32,7 @@ export interface ReportWebviewControllerDeps<
 export interface ReportWebviewController<
   TPanel extends ReportWebviewPanelLike = vscode.WebviewPanel,
 > {
-  open(feedback: EvaluationFeedback, workspaceRoot?: string): TPanel;
+  open(feedback: ReportFeedback, workspaceRoot?: string): TPanel;
   getWorkspaceRoot(): string | undefined;
   getPanel(): TPanel | undefined;
 }
@@ -49,7 +49,7 @@ export function createReportWebviewController<
   let currentWorkspaceRoot: string | undefined;
 
   return {
-    open(feedback: EvaluationFeedback, workspaceRoot?: string): TPanel {
+    open(feedback: ReportFeedback, workspaceRoot?: string): TPanel {
       const title = `评测报告：${feedback.title}`;
       currentWorkspaceRoot = workspaceRoot;
       if (panel) {
@@ -126,7 +126,7 @@ export async function navigateToSourceLocation(
 
 /** 在 VS Code 中展示可视化评测报告 Webview。 */
 export function openReportWebview(
-  feedback: EvaluationFeedback,
+  feedback: ReportFeedback,
   workspaceRoot?: string,
 ): vscode.WebviewPanel {
   if (!reportController) {

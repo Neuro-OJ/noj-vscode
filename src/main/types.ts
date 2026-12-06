@@ -64,6 +64,7 @@ export type SubmissionStatus = "pending" | "judging" | "finished" | "error";
 /** 评测结果详情。分数沿用服务端协议，为放大 100 倍的整数。 */
 export interface EvaluationResult {
   status: string;
+  verdict?: string | null;
   score: number | null;
   output: string | null;
   output_truncated: boolean | null;
@@ -77,6 +78,7 @@ export interface SubmissionDetail extends Omit<CreatedSubmission, "status"> {
   /** OI 赛时仅返回回执，状态不用于推断评测判定。 */
   status?: SubmissionStatus;
   result_visibility?: "hidden" | "summary" | "cases";
+  resource_available?: boolean;
   problem_id: string;
   file_name: string;
   result: EvaluationResult | null;
