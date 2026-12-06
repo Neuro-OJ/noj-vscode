@@ -3,9 +3,12 @@ import { ApiError, NeuroOjApi, type SessionCredential } from "../api/client";
 import { getLoopbackHttpAlternative, normalizeServerUrl } from "../api/http";
 import type { User } from "../types";
 import { messageOf, showError, writeLog } from "../ui/messages";
+import { createServerHistory } from "./serverHistory";
+import { pickServerUrl } from "./serverPicker";
 
 const COOKIE_SECRET_PREFIX = "cookie ";
 const DEFAULT_SERVER_URL = "https://neuro-oj.icu";
+const SERVER_HISTORY_KEY = "neuroOj.serverHistory";
 
 interface SessionOptions {
   output: vscode.LogOutputChannel;
@@ -30,6 +33,9 @@ export function createSession(
   let api: NeuroOjApi | undefined;
   let currentServerUrl = "";
   let activeUser: User | undefined;
+  const serverHistory = createServerHistory(
+    vscode.Uri.joinPath(context.globalStorageUri, "server-history").fsPath,
+  );
 
   async function initializeApi(): Promise<void> {
     try {
@@ -98,18 +104,26 @@ export function createSession(
   }
 
   async function configureServer(): Promise<void> {
-    const config = vscode.workspace.getConfiguration("neuroOj");
-    const current = config.get<string>("serverUrl", DEFAULT_SERVER_URL);
-    const input = await vscode.window.showInputBox({
-      title: "配置 Neuro OJ 服务器",
-      prompt: "可填写域名或完整网址，例如 neuro-oj.icu、localhost:3000",
-      value: current,
-      ignoreFocusOut: true,
-    });
-    if (input === undefined) return;
-
     try {
-      let serverUrl = normalizeServerUrl(input);
+      const legacyHistory = context.globalState.get<string[]>(
+        SERVER_HISTORY_KEY,
+        [],
+      );
+      const history = await serverHistory
+        .read(legacyHistory)
+        .catch((error: unknown) => {
+          writeLog(
+            output,
+            "warn",
+            "Auth",
+            `读取服务器历史失败：${messageOf(error)}`,
+          );
+          return legacyHistory;
+        });
+      let serverUrl = await pickServerUrl(history);
+      if (!serverUrl) return;
+
+      const config = vscode.workspace.getConfiguration("neuroOj");
       const timeoutMs = config.get<number>("requestTimeoutSeconds", 15) * 1000;
       while (true) {
         try {
@@ -147,6 +161,16 @@ export function createSession(
         serverUrl,
         vscode.ConfigurationTarget.Global,
       );
+      try {
+        await serverHistory.save(serverUrl);
+      } catch (error) {
+        writeLog(
+          output,
+          "warn",
+          "Auth",
+          `保存服务器历史失败：${messageOf(error)}`,
+        );
+      }
       await initializeApi();
       vscode.window.showInformationMessage(
         `Neuro OJ 服务器已设置为 ${serverUrl}`,
